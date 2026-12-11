@@ -87,6 +87,11 @@ export default function DemoPage() {
           El inquilino paga desde su wallet: una parte es alquiler para el
           inversor y otra queda en escrow como participación a su nombre.
         </p>
+        <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
+          Caso real de nuestra validación: un monoambiente de USD 40.000 en el
+          conurbano oeste, cuyo dueño ya intentaba venderlo con opción a compra,
+          a mano.
+        </p>
 
         {loadError && (
           <p role="alert" className="mt-10 rounded-2xl border border-red-300 p-6 text-sm text-red-700">

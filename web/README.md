@@ -29,3 +29,28 @@ investor panel shows the rent arriving at the treasury wallet.
 
 The Settings instance comes from `off-chain/settings.json`, written by
 `settings-init`.
+
+## Demo script (pause and exit)
+
+The moment that sells the escrow: the operator freezes the protocol, and the
+tenant still gets their savings back. Needs a fresh lease (`lease-open`) and
+`NEXT_PUBLIC_LEASE_SEED` pointing at it.
+
+1. In `/demo`, connect the tenant's Lace and pay two installments. Show the
+   split bar, the escrow balance growing and the timeline (Contrato abierto,
+   Cuota 1, Cuota 2).
+2. As the operator, pause the protocol:
+   `just -f off-chain/Justfile pause`
+3. Try to pay again: it fails with "El protocolo está en pausa…". No
+   transaction is sent.
+4. Press "Salir del contrato": it goes through while paused. The escrow goes
+   back to the tenant, the equity tokens are burned, and the timeline ends in
+   "Salida del inquilino".
+5. Restore the protocol for the next run:
+   `just -f off-chain/Justfile unpause`
+
+Pitch line: "Aunque el operador congele todo, el inquilino nunca pierde su
+plata. Eso no es una promesa en papel, es código."
+
+The exit ends the lease. Run `lease-open` again and update
+`NEXT_PUBLIC_LEASE_SEED` before the next rehearsal.
