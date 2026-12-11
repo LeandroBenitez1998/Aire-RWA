@@ -1,12 +1,58 @@
-# Preprod lease run (tUSDM)
+# Preprod lease runs (tUSDM)
 
-A rent-to-own lease run end to end on Cardano **preprod** on 2026-12-11, paid in
-tUSDM (policy `e675b46e4d2242c991a8932a99db3044e80515ae14b4c4ccf6b3f4c9`,
-asset `0014df10745553444d`), gated by a contracts-library Settings instance.
+Rent-to-own leases run end to end on Cardano **preprod**, paid in tUSDM
+(policy `e675b46e4d2242c991a8932a99db3044e80515ae14b4c4ccf6b3f4c9`, asset
+`0014df10745553444d`) and gated by a contracts-library Settings instance.
 
-Terms: installment 10 tUSDM, 25% of each installment to equity (2.5 tUSDM),
-equity target 50 tUSDM. Single-wallet run: the operator's wallet also acts as
-resident and treasury.
+## Current validator: three separate roles (2026-12-11)
+
+Run against the validator that enforces escrow destinations (commit `1788ee6`).
+Every role is a different wallet:
+
+| Role | Address |
+|---|---|
+| Operator (signs Open and Complete, pays fees) | `addr_test1qrrdyrz42eygvkmmmw6kv9pgc3jqgsu70yz2yawx6hfxkp4ahsdrd6ukg6udttu85w952wkcqte22qqga5zduvl7tkdqfek23n` |
+| Resident (pays installments, receives equity) | `addr_test1qp7geqhelcswnkf0t4wr988q40uhj2t22v68ngtzsk78qeqp5zcy4uvcpwn69873tkgll85clq6kurtlukfe6c3j0mrqu40cug` |
+| Treasury (receives rent and the completed escrow) | `addr_test1qque9rlfd8cpaxmxzm27r06shlm7uk4jd9zkg47vgzwum97z4zju59gnj0e2djknc2nuxpavrdsvugem2gxlkhs3s0ss937yns` |
+
+Terms: installment 10 tUSDM, 25% to equity (2.5 tUSDM per installment),
+equity target 5 tUSDM.
+
+### Lease A: open, two payments, complete
+
+- Seed: `e4b040b5413a48829a97ef7398f2d387d24cc87bb78862b758c467222f426b24#1`
+- Policy ID: `db3513fc8396aa9abf1dd20c036905a354eec2f4c772dfbf3119090a`
+- Escrow script address: `addr_test1wrdn2yluswt24x4lrhfqcqmfqk34fmkz7nrh9halxyvsjzspmy8d0`
+
+| # | Step | Transaction |
+|---|------|-------------|
+| 1 | Open (operator and resident sign) | [66ca9556…3359](https://preprod.cardanoscan.io/transaction/66ca955640adabd53cb4a0cfe3938410d3d95d085c96e178487409c77bab3359) |
+| 2 | Resident pays installment 1: 7.5 tUSDM rent to treasury, 2.5 to escrow | [8f4c9a71…36a7](https://preprod.cardanoscan.io/transaction/8f4c9a71c0bc6578f0e82c173ca01146c1b200e4c42918860f36c4b4016c36a7) |
+| 3 | Resident pays installment 2: equity 5 / 5 tUSDM | [59b05395…a1bb](https://preprod.cardanoscan.io/transaction/59b0539577a4ca649b67118d7f0e110b6ba722aad050487b29ab174c2765a1bb) |
+| 4 | Complete: 5 tUSDM escrow to the treasury, tagged with the lease out-ref | [d2b2ba69…714f](https://preprod.cardanoscan.io/transaction/d2b2ba699c9c4b059610e7157529660097ff0897d53b031eccc3a7536a6f714f) |
+
+Balances after the run: the resident spent 20 tUSDM, the treasury received
+20 tUSDM (15 rent + 5 escrow), the operator's tUSDM did not change.
+
+### Lease B: open, one payment, exit
+
+- Seed: `d2b2ba699c9c4b059610e7157529660097ff0897d53b031eccc3a7536a6f714f#1`
+- Policy ID: `8dea3cf0e54b17d1ea5ee361b2131a3027af4fbd27bd52cf40636162`
+- Escrow script address: `addr_test1wzx7508su4930502tm3krvsnrgcz0t60h5nm65k0gp3kzcsnsmsz5`
+
+| # | Step | Transaction |
+|---|------|-------------|
+| 1 | Open | [765e45e7…6c66](https://preprod.cardanoscan.io/transaction/765e45e79d8a76d60c24d9e2803828dee5aecdc1b24b0f30bb681340bdcf6c66) |
+| 2 | Resident pays installment 1 | [a05dd250…19a3](https://preprod.cardanoscan.io/transaction/a05dd25021b9c5d3ea09c289fa19b66544493ec6c7a9538b912eded4686b19a3) |
+| 3 | Exit: equity burned, 2.5 tUSDM escrow back to the resident, tagged | [1aefc9b2…f16f](https://preprod.cardanoscan.io/transaction/1aefc9b29600f6a34e2ad392bc04793e41dba9b85913a8fd25c43e292dd3f16f) |
+
+## Previous validator: pause scenario, single wallet
+
+Run before commit `1788ee6`, so its script hash differs from the current
+validator. One wallet played operator, resident and treasury. Kept as evidence
+of the pause behaviour, which the destination fix did not change.
+
+Terms: installment 10 tUSDM, 25% to equity, equity target 50 tUSDM.
 
 - Lease id (seed): `e748e258f998307f78b7e0cec13fa82473f8677c2b9d3819480ab42775c10c62#0`
 - Escrow script address: `addr_test1wrf0gwn8qdt7ywyl5h3x8y94rs2afslmfjg4svumpep4q0c85cypn`

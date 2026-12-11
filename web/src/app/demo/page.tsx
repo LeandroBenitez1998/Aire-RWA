@@ -61,8 +61,12 @@ export default function DemoPage() {
     readLease()
       .then(setView)
       .catch((err: unknown) => setLoadError(friendlyError(err)));
-    void loadTimeline();
-  }, [loadTimeline]);
+    const addresses = leaseAddresses();
+    if (addresses === null) return;
+    readTimelineTxs(addresses.escrowAddress)
+      .then(setTxs)
+      .catch((err: unknown) => setTimelineError(friendlyError(err)));
+  }, []);
 
   const entries: TimelineEntry[] | null =
     txs && timelineEntries(txs, view === null ? (exited ? "exit" : "closed") : null);
