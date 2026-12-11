@@ -267,23 +267,25 @@ describe.runIf(bundled)("lease transaction parts", () => {
     expect(() => completeParts(leaseState(ADA, { ...DATUM, equity: 250_000n }), SETTINGS_UTXO)).toThrow(/has not reached the target/);
   });
 
-  it("complete releases the whole escrow to the treasury", () => {
+  it("complete releases the whole escrow to the treasury with the out-ref tag", () => {
     const d = { ...DATUM, equity: 500_000n };
     const escrow = out(completeParts(leaseState(TUSDM_PREPROD, d), SETTINGS_UTXO), "escrow");
     expect(escrow.output.address).toBe(TREASURY);
     expect(qty(escrow, TUSDM)).toBe(500_000n);
     expect(qty(escrow, "lovelace")).toBe(2_000_000n);
+    expect(escrow.output.plutus_data?.value.hex).toBe(serializeData({ alternative: 0, fields: ["1".repeat(64), 0] }, "Mesh"));
   });
 
   it("exit rejects missing equity", () => {
     expect(() => exitParts(leaseState(ADA, DATUM), 1n)).toThrow(/needs all 750000 equity tokens/);
   });
 
-  it("exit returns the full escrow to the resident address", () => {
+  it("exit returns the full escrow to the resident address with the out-ref tag", () => {
     const escrow = out(exitParts(leaseState(TUSDM_PREPROD, DATUM), 750_000n), "escrow");
     expect(escrow.output.address).toBe(RESIDENT);
     expect(qty(escrow, TUSDM)).toBe(750_000n);
     expect(qty(escrow, "lovelace")).toBe(2_000_000n);
+    expect(escrow.output.plutus_data?.value.hex).toBe(serializeData({ alternative: 0, fields: ["1".repeat(64), 0] }, "Mesh"));
   });
 });
 

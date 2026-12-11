@@ -426,6 +426,11 @@ function escrowOf({ utxo, scripts }: LeaseState): Record<string, bigint> {
   return escrow;
 }
 
+/** Anti double-satisfaction tag: the spent lease out-ref (invariant 6). */
+function tagOf({ utxo }: LeaseState) {
+  return { type: "inline" as const, data: mConStr0([utxo.input.txHash, utxo.input.outputIndex]) };
+}
+
 function leaseScript(scripts: LeaseScripts) {
   return { code: scripts.script, version: LANGUAGE_VERSION };
 }
@@ -446,8 +451,7 @@ export function payParts(
   const unit = payUnit(payAsset);
   const next: LeaseDatum = { ...datum, paid: datum.paid + 1n, equity: datum.equity + e };
   const before = valueOf(utxo);
-  // Anti double-satisfaction tag: the spent lease out-ref (invariant 6).
-  const tag = { type: "inline" as const, data: mConStr0([utxo.input.txHash, utxo.input.outputIndex]) };
+  const tag = tagOf(state);
   const rentPart = (lovelace?: bigint) =>
     output({
       address: datum.treasury,
@@ -502,7 +506,7 @@ export function completeParts(state: LeaseState, settingsUtxo: UTxO) {
       label: "burnLease",
     }),
     referenceInput({ utxo: settingsUtxo, label: "settings" }),
-    output({ address: datum.treasury, value: escrowOf(state), label: "escrow" }),
+    output({ address: datum.treasury, value: escrowOf(state), datum: tagOf(state), label: "escrow" }),
     signersOf(datum),
   ];
 }
@@ -520,7 +524,7 @@ export function exitParts(state: LeaseState, held: bigint) {
   return [
     spend.plutus({ utxo, script: leaseScript(scripts), redeemer: { data: EXIT }, label: "lease" }),
     mint.plutus({ script: leaseScript(scripts), redeemer: { data: SETTLE }, assets, label: "burn" }),
-    output({ address: datum.resident, value: escrowOf(state), label: "escrow" }),
+    output({ address: datum.resident, value: escrowOf(state), datum: tagOf(state), label: "escrow" }),
     guard.pubKey({ keyHash: keyHashOf(datum.resident) }),
   ];
 }
