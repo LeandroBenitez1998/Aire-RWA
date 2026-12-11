@@ -1,0 +1,22 @@
+// Display helpers for the lease demo. Pure: safe to import anywhere.
+
+/** tUSDM has 6 decimals; shown with two, Spanish decimal comma. */
+export function formatTusdm(base: bigint): string {
+  const cents = base / 10_000n;
+  const units = cents / 100n;
+  const frac = (cents % 100n).toString().padStart(2, "0");
+  return `${units},${frac} tUSDM`;
+}
+
+const MESSAGES: Array<[RegExp, string]> = [
+  [/Spend\[0\] failed/, "El protocolo está en pausa o el pago no cumple las reglas del contrato."],
+  [/Equity target reached/, "Ya alcanzaste la meta: el contrato se completa, no se paga más."],
+  [/must sign/, "Esta wallet no es la del inquilino del contrato."],
+  [/collateral/i, "Configurá el colateral en Lace (Configuración → Colateral) y probá de nuevo."],
+];
+
+/** A message a tenant can act on, or the original error text. */
+export function friendlyError(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err);
+  return MESSAGES.find(([pattern]) => pattern.test(text))?.[1] ?? text;
+}

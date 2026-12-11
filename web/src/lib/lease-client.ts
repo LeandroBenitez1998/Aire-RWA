@@ -1,0 +1,110 @@
+// Browser-only lease client: builds transactions with the off-chain library
+// and a CIP-30 wallet (Lace). Chain access goes through /api/chain.
+import {
+  BlockfrostProvider,
+  BrowserWallet,
+  equityShare,
+  LeaseContract,
+  parseSeed,
+  payUnit,
+  requireSigner,
+  settingsRefFor,
+  TUSDM_PREPROD,
+  type SeedUtxo,
+} from "aire-off-chain";
+import deployment from "../../../off-chain/settings.json";
+
+export type LeaseView = {
+  paid: bigint;
+  equity: bigint;
+  target: bigint;
+  installment: bigint;
+  treasury: string;
+  resident: string;
+  /** Rent paid to the treasury so far: paid × (installment − equity share). */
+  rentTotal: bigint;
+  /** tUSDM currently held at the treasury address (the investor's wallet). */
+  treasuryBalance: bigint;
+};
+
+export function leaseSeed(): SeedUtxo | null {
+  try {
+    return parseSeed(process.env.NEXT_PUBLIC_LEASE_SEED ?? "");
+  } catch {
+    return null;
+  }
+}
+
+let provider: BlockfrostProvider | undefined;
+function chain(): BlockfrostProvider {
+  if (typeof window === "undefined") throw new Error("lease-client runs in the browser only");
+  provider ??= new BlockfrostProvider(`${window.location.origin}/api/chain`);
+  return provider;
+}
+
+function contract(wallet: BrowserWallet): LeaseContract {
+  return new LeaseContract({
+    provider: chain(),
+    network: "preprod",
+    wallet,
+    settings: settingsRefFor(deployment, 0),
+    payAsset: TUSDM_PREPROD,
+  });
+}
+
+export async function connectTenant(
+  walletId?: string,
+): Promise<{ wallet: BrowserWallet; lease: LeaseContract; address: string }> {
+  const installed = BrowserWallet.getInstalledWallets();
+  const id = walletId ?? installed.find((w) => w.id.toLowerCase().includes("lace"))?.id;
+  if (id === undefined) throw new Error("No encontramos Lace instalada en este navegador.");
+  const wallet = await BrowserWallet.enable(id);
+  return { wallet, lease: contract(wallet), address: await wallet.getChangeAddress() };
+}
+
+/** Lease state read without a wallet; null when the seed is unset or the lease ended. */
+export async function readLease(lease?: LeaseContract): Promise<LeaseView | null> {
+  const seed = leaseSeed();
+  if (seed === null) return null;
+  // Reading needs no signer; the wallet slot is never used by findLease.
+  const reader = lease ?? contract(undefined as unknown as BrowserWallet);
+  const state = await reader.findLease(seed);
+  if (state === undefined) return null;
+  const d = state.datum;
+  const unit = payUnit(TUSDM_PREPROD);
+  const held = await chain().fetchAddressUTxOs(d.treasury, unit);
+  const treasuryBalance = held.reduce(
+    (sum, u) => sum + BigInt(u.output.amount.find((a) => a.unit === unit)?.quantity ?? "0"),
+    0n,
+  );
+  return {
+    paid: d.paid,
+    equity: d.equity,
+    target: d.equityTarget,
+    installment: d.installment,
+    treasury: d.treasury,
+    resident: d.resident,
+    rentTotal: d.paid * (d.installment - equityShare(d)),
+    treasuryBalance,
+  };
+}
+
+async function signAndSubmit(built: Awaited<ReturnType<LeaseContract["pay"]>>, wallet: BrowserWallet) {
+  await built.sign({ signers: [wallet] });
+  await built.submit();
+  return built.txHash;
+}
+
+export async function payInstallment(lease: LeaseContract, wallet: BrowserWallet): Promise<string> {
+  const seed = leaseSeed();
+  if (seed === null) throw new Error("Falta configurar NEXT_PUBLIC_LEASE_SEED.");
+  return signAndSubmit(await lease.pay(seed), wallet);
+}
+
+export async function exitLease(lease: LeaseContract, wallet: BrowserWallet, address: string): Promise<string> {
+  const seed = leaseSeed();
+  const view = await readLease(lease);
+  if (seed === null || view === null) throw new Error("Este contrato ya terminó.");
+  requireSigner(view.resident, [address], "La wallet del inquilino");
+  return signAndSubmit(await lease.exit(seed), wallet);
+}

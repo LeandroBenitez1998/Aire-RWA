@@ -10,3 +10,7 @@
 export * from "./contract.js";
 export * from "./settings.js";
 export * from "./lease.js";
+
+// One Mesh copy for frontends that link this package: they take the provider
+// and the CIP-30 wallet from here instead of installing @meshsdk/core again.
+export { BlockfrostProvider, BrowserWallet } from "@meshsdk/core";
