@@ -20,6 +20,8 @@ import {
   TxBuilder,
   TxWallet,
   UTxO,
+  minCoin,
+  toMeshUtxo,
 } from "@meshsdk/core";
 import type { Data, PubKeyAddress, ScriptAddress } from "@meshsdk/core";
 
@@ -187,10 +189,6 @@ export function decodeLeaseDatum(cbor: string, networkId: 0 | 1): LeaseDatum {
   };
 }
 
-function lovelaceOf(utxo: UTxO): bigint {
-  return BigInt(utxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
-}
-
 /** Required signers resident (payment key) + operator, once each when the same key. */
 function signersOf(d: LeaseDatum) {
   return [...new Set([keyHashOf(d.resident), d.operator])].map((keyHash) =>
@@ -348,53 +346,11 @@ export class LeaseContract {
    * the equity share into escrow, and the same amount of equity tokens to the
    * resident. Anyone may pay; the wallet funds it. Fails while paused.
    */
-  pay = async (
-    seed: SeedUtxo,
-    to: { residentAddress?: string; treasuryAddress?: string } = {},
-  ): Promise<BuiltTx> => {
-    const { utxo, datum, scripts } = await this.requireLease(seed);
-    if (datum.equity >= datum.equityTarget) {
-      throw new Error("Equity target reached: complete the lease instead of paying");
-    }
-    const e = equityShare(datum);
-    const next: LeaseDatum = { ...datum, paid: datum.paid + 1n, equity: datum.equity + e };
-
-    return this.builder.build(
-      [
-        spend.plutus({
-          utxo,
-          script: this.script(scripts),
-          redeemer: { data: PAY },
-          label: "lease",
-        }),
-        mint.plutus({
-          script: this.script(scripts),
-          redeemer: { data: SETTLE },
-          assets: { [EQUITY_TOKEN]: e },
-          label: "equity",
-        }),
-        referenceInput({ utxo: await this.settingsUtxo(), label: "settings" }),
-        output({
-          address: scripts.address,
-          value: { lovelace: lovelaceOf(utxo) + e, [scripts.leaseUnit]: 1n },
-          datum: { type: "inline", data: encodeLeaseDatum(next) },
-          label: "lease",
-        }),
-        output({
-          address: datum.treasury,
-          value: { lovelace: datum.installment - e },
-          // Anti double-satisfaction tag: the spent lease out-ref (invariant 6).
-          datum: { type: "inline", data: mConStr0([utxo.input.txHash, utxo.input.outputIndex]) },
-          label: "rent",
-        }),
-        output({
-          address: datum.resident,
-          value: { [scripts.equityUnit]: e },
-          label: "equityToResident",
-        }),
-      ],
-      { payer: this.wallet },
-    );
+  pay = async (seed: SeedUtxo): Promise<BuiltTx> => {
+    const state = await this.requireLease(seed);
+    const { coinsPerUtxoSize } = await this.provider.fetchProtocolParameters(Number.NaN); // NaN = current epoch
+    const parts = payParts(state, this.payAsset, await this.settingsUtxo(), coinsPerUtxoSize);
+    return this.builder.build(parts, { payer: this.wallet });
   };
 
   /**
@@ -403,35 +359,9 @@ export class LeaseContract {
    * Resident and operator sign; the equity tokens stay with the resident as
    * the ownership record. Fails while paused.
    */
-  complete = async (seed: SeedUtxo, to: { treasuryAddress?: string } = {}): Promise<BuiltTx> => {
-    const { utxo, datum, scripts } = await this.requireLease(seed);
-    if (datum.equity < datum.equityTarget) {
-      throw new Error(`Equity ${datum.equity} has not reached the target ${datum.equityTarget}`);
-    }
-    return this.builder.build(
-      [
-        spend.plutus({
-          utxo,
-          script: this.script(scripts),
-          redeemer: { data: COMPLETE },
-          label: "lease",
-        }),
-        mint.plutus({
-          script: this.script(scripts),
-          redeemer: { data: SETTLE },
-          assets: { [LEASE_TOKEN]: -1n },
-          label: "burnLease",
-        }),
-        referenceInput({ utxo: await this.settingsUtxo(), label: "settings" }),
-        output({
-          address: datum.treasury,
-          value: { lovelace: lovelaceOf(utxo) },
-          label: "escrow",
-        }),
-        signersOf(datum),
-      ],
-      { payer: this.wallet },
-    );
+  complete = async (seed: SeedUtxo): Promise<BuiltTx> => {
+    const parts = completeParts(await this.requireLease(seed), await this.settingsUtxo());
+    return this.builder.build(parts, { payer: this.wallet });
   };
 
   /**
@@ -440,34 +370,122 @@ export class LeaseContract {
    * (savings are never trapped). The wallet must be the resident's and hold
    * all `equity` tokens.
    */
-  exit = async (seed: SeedUtxo, to: { residentAddress?: string } = {}): Promise<BuiltTx> => {
-    const { utxo, datum, scripts } = await this.requireLease(seed);
-    const assets: Record<string, bigint> =
-      datum.equity === 0n
-        ? { [LEASE_TOKEN]: -1n }
-        : { [LEASE_TOKEN]: -1n, [EQUITY_TOKEN]: -datum.equity };
-    return this.builder.build(
-      [
-        spend.plutus({
-          utxo,
-          script: this.script(scripts),
-          redeemer: { data: EXIT },
-          label: "lease",
-        }),
-        mint.plutus({
-          script: this.script(scripts),
-          redeemer: { data: SETTLE },
-          assets,
-          label: "burn",
-        }),
-        output({
-          address: datum.resident,
-          value: { lovelace: lovelaceOf(utxo) },
-          label: "escrow",
-        }),
-        guard.pubKey({ keyHash: keyHashOf(datum.resident) }),
-      ],
-      { payer: this.wallet },
-    );
+  exit = async (seed: SeedUtxo): Promise<BuiltTx> => {
+    const state = await this.requireLease(seed);
+    const { utxos } = await this.builder.readPayer(this.wallet);
+    const held = utxos.reduce((sum, u) => sum + quantityOf(toMeshUtxo(u), state.scripts.equityUnit), 0n);
+    return this.builder.build(exitParts(state, held), { payer: this.wallet });
   };
+}
+
+// ------------------------- transaction parts (pure) ---------------------------
+
+function quantityOf(utxo: UTxO, unit: string): bigint {
+  return BigInt(utxo.output.amount.find((a) => a.unit === unit)?.quantity ?? "0");
+}
+
+function valueOf(utxo: UTxO): Record<string, bigint> {
+  return Object.fromEntries(utxo.output.amount.map((a) => [a.unit, BigInt(a.quantity)]));
+}
+
+/** The escrow value without the thread NFT, as released by Complete / Exit. */
+function escrowOf({ utxo, scripts }: LeaseState): Record<string, bigint> {
+  const { [scripts.leaseUnit]: _nft, ...escrow } = valueOf(utxo);
+  return escrow;
+}
+
+function leaseScript(scripts: LeaseScripts) {
+  return { code: scripts.script, version: LANGUAGE_VERSION };
+}
+
+/** Parts of a `Pay` transaction. */
+export function payParts(
+  state: LeaseState,
+  payAsset: PayAsset,
+  settingsUtxo: UTxO,
+  coinsPerUtxoSize: number,
+) {
+  const { utxo, datum, scripts } = state;
+  if (datum.equity >= datum.equityTarget) {
+    throw new Error("Equity target reached: complete the lease instead of paying");
+  }
+  const e = equityShare(datum);
+  const rent = datum.installment - e;
+  const unit = payUnit(payAsset);
+  const next: LeaseDatum = { ...datum, paid: datum.paid + 1n, equity: datum.equity + e };
+  const before = valueOf(utxo);
+  // Anti double-satisfaction tag: the spent lease out-ref (invariant 6).
+  const tag = { type: "inline" as const, data: mConStr0([utxo.input.txHash, utxo.input.outputIndex]) };
+  const rentPart = (lovelace?: bigint) =>
+    output({
+      address: datum.treasury,
+      value: unit === "lovelace" ? { lovelace: lovelace ?? rent } : { [unit]: rent },
+      datum: tag,
+      label: "rent",
+    });
+  // An ADA rent can sit below min-UTxO; the validator only needs "at least rent".
+  const rentOutput =
+    unit === "lovelace" ? rentPart(maxOf(rent, minCoin(rentPart(), { coinsPerUtxoSize }))) : rentPart();
+
+  return [
+    spend.plutus({ utxo, script: leaseScript(scripts), redeemer: { data: PAY }, label: "lease" }),
+    mint.plutus({
+      script: leaseScript(scripts),
+      redeemer: { data: SETTLE },
+      assets: { [EQUITY_TOKEN]: e },
+      label: "equity",
+    }),
+    referenceInput({ utxo: settingsUtxo, label: "settings" }),
+    // Lovelace never decreases (the validator's drain guard for non-ADA leases).
+    output({
+      address: scripts.address,
+      value: { ...before, [unit]: (before[unit] ?? 0n) + e },
+      datum: { type: "inline", data: encodeLeaseDatum(next) },
+      label: "lease",
+    }),
+    rentOutput,
+    output({ address: datum.resident, value: { [scripts.equityUnit]: e }, label: "equityToResident" }),
+  ];
+}
+
+/** Parts of a `Complete` transaction. */
+export function completeParts(state: LeaseState, settingsUtxo: UTxO) {
+  const { utxo, datum, scripts } = state;
+  if (datum.equity < datum.equityTarget) {
+    throw new Error(`Equity ${datum.equity} has not reached the target ${datum.equityTarget}`);
+  }
+  return [
+    spend.plutus({ utxo, script: leaseScript(scripts), redeemer: { data: COMPLETE }, label: "lease" }),
+    mint.plutus({
+      script: leaseScript(scripts),
+      redeemer: { data: SETTLE },
+      assets: { [LEASE_TOKEN]: -1n },
+      label: "burnLease",
+    }),
+    referenceInput({ utxo: settingsUtxo, label: "settings" }),
+    output({ address: datum.treasury, value: escrowOf(state), label: "escrow" }),
+    signersOf(datum),
+  ];
+}
+
+/** Parts of an `Exit` transaction; `held` is the payer's balance of equity tokens. */
+export function exitParts(state: LeaseState, held: bigint) {
+  const { utxo, datum, scripts } = state;
+  if (held < datum.equity) {
+    throw new Error(`Exit needs all ${datum.equity} equity tokens in the wallet; it holds ${held}`);
+  }
+  const assets: Record<string, bigint> =
+    datum.equity === 0n
+      ? { [LEASE_TOKEN]: -1n }
+      : { [LEASE_TOKEN]: -1n, [EQUITY_TOKEN]: -datum.equity };
+  return [
+    spend.plutus({ utxo, script: leaseScript(scripts), redeemer: { data: EXIT }, label: "lease" }),
+    mint.plutus({ script: leaseScript(scripts), redeemer: { data: SETTLE }, assets, label: "burn" }),
+    output({ address: datum.resident, value: escrowOf(state), label: "escrow" }),
+    guard.pubKey({ keyHash: keyHashOf(datum.resident) }),
+  ];
+}
+
+function maxOf(a: bigint, b: bigint): bigint {
+  return a > b ? a : b;
 }

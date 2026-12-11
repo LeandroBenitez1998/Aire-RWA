@@ -2,9 +2,14 @@ import { pubKeyAddress, scriptAddress, serializeAddressObj, serializeData } from
 import { describe, expect, it } from "vitest";
 
 import { hasBundledBlueprint } from "./contract.js";
+import type { UTxO } from "@meshsdk/core";
+
 import {
   ADA,
+  completeParts,
   decodeLeaseDatum,
+  exitParts,
+  payParts,
   encodeLeaseDatum,
   equityShare,
   LeaseContract,
@@ -12,6 +17,7 @@ import {
   TUSDM_PREPROD,
   validateTerms,
   type LeaseDatum,
+  type LeaseState,
   type PayAsset,
 } from "./lease.js";
 import { settingsRefFor } from "./settings.js";
@@ -135,5 +141,127 @@ describe("lease scripts", () => {
     expect(offlineLease(0, TUSDM_PREPROD).getScripts(SEED).policyId).not.toBe(
       offlineLease(0, ADA).getScripts(SEED).policyId,
     );
+  });
+});
+
+// ---------------------------- transaction parts ------------------------------
+
+type OutPart = {
+  kind: string;
+  label?: string;
+  output: {
+    address: string;
+    amount: { coin?: bigint | string; multiasset?: Record<string, Record<string, string>> };
+    plutus_data?: { value: { hex: string } };
+  };
+};
+
+const COINS_PER_UTXO_SIZE = 4310;
+const TUSDM = payUnit(TUSDM_PREPROD);
+
+function outputs(parts: unknown): OutPart[] {
+  return (parts as unknown[]).flat(3).filter((p) => (p as OutPart).kind === "output") as OutPart[];
+}
+
+function out(parts: unknown, label: string): OutPart {
+  const o = outputs(parts).find((p) => p.label === label);
+  if (!o) throw new Error(`no output ${label}`);
+  return o;
+}
+
+function qty(o: OutPart, unit: string): bigint {
+  if (unit === "lovelace") return BigInt(o.output.amount.coin ?? 0);
+  const policy = unit.slice(0, 56);
+  return BigInt(o.output.amount.multiasset?.[policy]?.[unit.slice(56)] ?? 0);
+}
+
+function leaseState(payAsset: PayAsset, d: LeaseDatum): LeaseState {
+  const scripts = offlineLease(0, payAsset).getScripts(SEED);
+  const escrow =
+    payAsset === ADA
+      ? [{ unit: "lovelace", quantity: String(2_000_000n + d.equity) }]
+      : [
+          { unit: "lovelace", quantity: "2000000" },
+          { unit: TUSDM, quantity: String(d.equity) },
+        ];
+  const utxo: UTxO = {
+    input: { txHash: "1".repeat(64), outputIndex: 0 },
+    output: {
+      address: scripts.address,
+      amount: [...escrow, { unit: scripts.leaseUnit, quantity: "1" }],
+      plutusData: serializeData(encodeLeaseDatum(d), "Mesh"),
+    },
+  };
+  return { utxo, datum: d, scripts };
+}
+
+const SETTINGS_UTXO: UTxO = {
+  input: { txHash: "9".repeat(64), outputIndex: 0 },
+  output: { address: TREASURY, amount: [{ unit: "lovelace", quantity: "2000000" }] },
+};
+
+const OPEN = { ...DATUM, paid: 0n, equity: 0n };
+
+describe.runIf(bundled)("lease transaction parts", () => {
+  it("pay keeps lovelace and adds e tUSDM", () => {
+    const parts = payParts(leaseState(TUSDM_PREPROD, OPEN), TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE);
+    const lease = out(parts, "lease");
+    expect(qty(lease, "lovelace")).toBe(2_000_000n);
+    expect(qty(lease, TUSDM)).toBe(250_000n);
+  });
+
+  it("pay adds e lovelace to an ADA escrow", () => {
+    const parts = payParts(leaseState(ADA, OPEN), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE);
+    expect(qty(out(parts, "lease"), "lovelace")).toBe(2_250_000n);
+  });
+
+  it("pay sends rent to the exact treasury address with the out-ref tag", () => {
+    const parts = payParts(leaseState(TUSDM_PREPROD, OPEN), TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE);
+    const rent = out(parts, "rent");
+    expect(rent.output.address).toBe(TREASURY);
+    expect(qty(rent, TUSDM)).toBe(750_000n);
+    // Constr 0 [bytes(txHash), 0]
+    expect(rent.output.plutus_data?.value.hex).toBe(serializeData({ alternative: 0, fields: ["1".repeat(64), 0] }, "Mesh"));
+  });
+
+  it("pay sends equity tokens to the exact resident address", () => {
+    const state = leaseState(TUSDM_PREPROD, OPEN);
+    const eq = out(payParts(state, TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE), "equityToResident");
+    expect(eq.output.address).toBe(RESIDENT);
+    expect(qty(eq, state.scripts.equityUnit)).toBe(250_000n);
+  });
+
+  it("pay pads an ADA rent below min-UTxO", () => {
+    const small = { ...OPEN, installment: 400_000n };
+    const rent = out(payParts(leaseState(ADA, small), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE), "rent");
+    expect(qty(rent, "lovelace")).toBeGreaterThan(300_000n);
+  });
+
+  it("pay rejects at target", () => {
+    const done = { ...DATUM, equity: 500_000n };
+    expect(() => payParts(leaseState(ADA, done), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE)).toThrow(/Equity target reached/);
+  });
+
+  it("complete rejects below target", () => {
+    expect(() => completeParts(leaseState(ADA, { ...DATUM, equity: 250_000n }), SETTINGS_UTXO)).toThrow(/has not reached the target/);
+  });
+
+  it("complete releases the whole escrow to the treasury", () => {
+    const d = { ...DATUM, equity: 500_000n };
+    const escrow = out(completeParts(leaseState(TUSDM_PREPROD, d), SETTINGS_UTXO), "escrow");
+    expect(escrow.output.address).toBe(TREASURY);
+    expect(qty(escrow, TUSDM)).toBe(500_000n);
+    expect(qty(escrow, "lovelace")).toBe(2_000_000n);
+  });
+
+  it("exit rejects missing equity", () => {
+    expect(() => exitParts(leaseState(ADA, DATUM), 1n)).toThrow(/needs all 750000 equity tokens/);
+  });
+
+  it("exit returns the full escrow to the resident address", () => {
+    const escrow = out(exitParts(leaseState(TUSDM_PREPROD, DATUM), 750_000n), "escrow");
+    expect(escrow.output.address).toBe(RESIDENT);
+    expect(qty(escrow, TUSDM)).toBe(750_000n);
+    expect(qty(escrow, "lovelace")).toBe(2_000_000n);
   });
 });
