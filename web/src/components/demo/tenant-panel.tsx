@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { formatTusdm, friendlyError } from "@/lib/format";
+import { formatTusdm, friendlyError, scanUrl } from "@/lib/format";
+import { installmentsLeft } from "@/lib/demo-model";
+import { SplitBar } from "@/components/demo/split-bar";
 import {
   connectTenant,
   exitLease,
@@ -19,10 +21,15 @@ export function TenantPanel({
   view,
   refresh,
   onTx,
+  onPaid,
+  pulse,
 }: {
   view: LeaseState;
   refresh: () => Promise<LeaseView | null | undefined>;
   onTx: (hash: string) => void;
+  /** Called once the chain shows a payment from this panel. */
+  onPaid: () => void;
+  pulse: number;
 }) {
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -44,7 +51,11 @@ export function TenantPanel({
       for (let i = 0; i < POLL_TRIES; i++) {
         await new Promise((r) => setTimeout(r, POLL_MS));
         const next = await refresh();
-        if (label === "exit" ? next === null : next != null && next.paid !== before) break;
+        if (label === "exit" && next === null) break;
+        if (label === "pay" && next != null && next.paid !== before) {
+          onPaid();
+          break;
+        }
       }
     } catch (err) {
       setError(friendlyError(err));
@@ -99,9 +110,21 @@ export function TenantPanel({
             >
               <div className="h-2 rounded-full bg-[#2f6aa8]" style={{ width: `${progress}%` }} />
             </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Te faltan {installmentsLeft(view)} cuotas para llegar a la meta de participación.
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Tus{" "}
+              <a className="underline" href={scanUrl("token", view.equityUnit)} target="_blank" rel="noreferrer">
+                tokens de participación
+              </a>{" "}
+              están en tu Lace (Lace los muestra sin decimales).
+            </p>
           </div>
         </dl>
       )}
+
+      {view && <SplitBar rent={view.rent} share={view.share} pulse={pulse} />}
 
       <div className="mt-6 flex flex-wrap gap-3">
         {!tenant ? (
@@ -132,7 +155,7 @@ export function TenantPanel({
           Transacción enviada.{" "}
           <a
             className="underline"
-            href={`https://preprod.cardanoscan.io/transaction/${txHash}`}
+            href={scanUrl("transaction", txHash)}
             target="_blank"
             rel="noreferrer"
           >
@@ -142,7 +165,7 @@ export function TenantPanel({
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-4 text-sm text-red-700">
+        <p role="alert" className="mt-4 text-sm break-words text-red-700 [overflow-wrap:anywhere]">
           {error}
         </p>
       )}

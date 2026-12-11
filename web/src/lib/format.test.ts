@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chainStatusMessage, formatTusdm, friendlyError } from "./format.ts";
+import { chainStatusMessage, formatTusdm, friendlyError, scanUrl, shortAddress } from "./format.ts";
 
 test("formatTusdm shows base units as tUSDM with two decimals", () => {
   assert.equal(formatTusdm(10_000_000n), "10,00 tUSDM");
@@ -44,4 +44,14 @@ test("chainStatusMessage explains proxy and upstream failures", () => {
     "Demasiadas consultas a la blockchain. Esperá unos segundos y recargá.",
   );
   assert.equal(chainStatusMessage(502, "bad gateway"), "No pudimos leer la blockchain (HTTP 502).");
+});
+
+test("scanUrl links preprod Cardanoscan pages", () => {
+  assert.equal(scanUrl("address", "addr_test1x"), "https://preprod.cardanoscan.io/address/addr_test1x");
+  assert.equal(scanUrl("transaction", "ab12"), "https://preprod.cardanoscan.io/transaction/ab12");
+  assert.equal(scanUrl("token", "ff00"), "https://preprod.cardanoscan.io/token/ff00");
+});
+
+test("shortAddress keeps the head and tail", () => {
+  assert.equal(shortAddress("addr_test1qp7geqhelcswnkf0t4wr988q40cug"), "addr_test1qp7g…88q40cug");
 });

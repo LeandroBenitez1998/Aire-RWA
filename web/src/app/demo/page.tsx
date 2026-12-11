@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { SiteHeader } from "@/components/site-header";
+import { EscrowPanel } from "@/components/demo/escrow-panel";
 import { InvestorPanel } from "@/components/demo/investor-panel";
 import { TenantPanel } from "@/components/demo/tenant-panel";
 import { friendlyError } from "@/lib/format";
@@ -15,6 +16,8 @@ export default function DemoPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [lastTx, setLastTx] = useState<string | null>(null);
+  // Bumped on each confirmed payment; replays the split and amount animations.
+  const [pulse, setPulse] = useState(0);
 
   // undefined = the read failed (keep the last view; the error shows as a banner).
   const refresh = useCallback(async (): Promise<LeaseView | null | undefined> => {
@@ -79,9 +82,16 @@ export default function DemoPage() {
             )}
           </p>
         ) : (
-          <div className="mt-10 grid gap-6 md:grid-cols-2">
-            <TenantPanel view={view} refresh={refresh} onTx={setLastTx} />
-            <InvestorPanel view={view} />
+          <div className="mt-10 grid gap-6 lg:grid-cols-3">
+            <TenantPanel
+              view={view}
+              refresh={refresh}
+              onTx={setLastTx}
+              onPaid={() => setPulse((p) => p + 1)}
+              pulse={pulse}
+            />
+            <EscrowPanel view={view} pulse={pulse} />
+            <InvestorPanel view={view} pulse={pulse} />
           </div>
         )}
       </section>

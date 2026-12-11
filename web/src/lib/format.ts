@@ -30,3 +30,15 @@ export function chainStatusMessage(status: number, body: string): string | null 
   if (status === 429) return "Demasiadas consultas a la blockchain. Esperá unos segundos y recargá.";
   return `No pudimos leer la blockchain (HTTP ${status}).`;
 }
+
+const CARDANOSCAN = "https://preprod.cardanoscan.io";
+
+/** Link to a preprod Cardanoscan page. */
+export function scanUrl(kind: "address" | "transaction" | "token", id: string): string {
+  return `${CARDANOSCAN}/${kind}/${id}`;
+}
+
+/** Bech32 address shortened to its first 14 and last 8 characters. */
+export function shortAddress(addr: string): string {
+  return `${addr.slice(0, 14)}…${addr.slice(-8)}`;
+}
