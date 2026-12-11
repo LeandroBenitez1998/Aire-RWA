@@ -26,6 +26,16 @@ export type LeaseView = {
   rentTotal: bigint;
   /** tUSDM currently held at the treasury address (the investor's wallet). */
   treasuryBalance: bigint;
+  /** Part of each installment that goes to escrow as equity. */
+  share: bigint;
+  /** Part of each installment that goes to the treasury as rent. */
+  rent: bigint;
+  /** tUSDM locked in the lease UTxO right now (the escrow). */
+  escrowHeld: bigint;
+  /** Script address holding the escrow. */
+  escrowAddress: string;
+  /** Asset unit of the equity tokens minted to the resident. */
+  equityUnit: string;
 };
 
 export function leaseSeed(): SeedUtxo | null {
@@ -63,6 +73,17 @@ export async function connectTenant(
   return { wallet, lease: contract(wallet), address: await wallet.getChangeAddress() };
 }
 
+// Reading needs no signer; the wallet slot is never used by findLease or getScripts.
+const reader = () => contract(undefined as unknown as BrowserWallet);
+
+/** Escrow address and equity unit of the configured lease; known even after it ended. */
+export function leaseAddresses(): { escrowAddress: string; equityUnit: string } | null {
+  const seed = leaseSeed();
+  if (seed === null) return null;
+  const scripts = reader().getScripts(seed);
+  return { escrowAddress: scripts.address, equityUnit: scripts.equityUnit };
+}
+
 /** Lease state read without a wallet; null when the seed is unset or the lease ended. */
 export async function readLease(lease?: LeaseContract): Promise<LeaseView | null> {
   const seed = leaseSeed();
@@ -72,17 +93,15 @@ export async function readLease(lease?: LeaseContract): Promise<LeaseView | null
   const probe = await fetch("/api/chain/blocks/latest", { cache: "no-store" });
   const problem = chainStatusMessage(probe.status, await probe.text());
   if (problem !== null) throw new Error(problem);
-  // Reading needs no signer; the wallet slot is never used by findLease.
-  const reader = lease ?? contract(undefined as unknown as BrowserWallet);
-  const state = await reader.findLease(seed);
+  const state = await (lease ?? reader()).findLease(seed);
   if (state === undefined) return null;
   const d = state.datum;
   const unit = payUnit(TUSDM_PREPROD);
+  const amountOf = (u: { output: { amount: { unit: string; quantity: string }[] } }) =>
+    BigInt(u.output.amount.find((a) => a.unit === unit)?.quantity ?? "0");
   const held = await chain().fetchAddressUTxOs(d.treasury, unit);
-  const treasuryBalance = held.reduce(
-    (sum, u) => sum + BigInt(u.output.amount.find((a) => a.unit === unit)?.quantity ?? "0"),
-    0n,
-  );
+  const treasuryBalance = held.reduce((sum, u) => sum + amountOf(u), 0n);
+  const share = equityShare(d);
   return {
     paid: d.paid,
     equity: d.equity,
@@ -90,8 +109,13 @@ export async function readLease(lease?: LeaseContract): Promise<LeaseView | null
     installment: d.installment,
     treasury: d.treasury,
     resident: d.resident,
-    rentTotal: d.paid * (d.installment - equityShare(d)),
+    rentTotal: d.paid * (d.installment - share),
     treasuryBalance,
+    share,
+    rent: d.installment - share,
+    escrowHeld: amountOf(state.utxo),
+    escrowAddress: state.scripts.address,
+    equityUnit: state.scripts.equityUnit,
   };
 }
 
