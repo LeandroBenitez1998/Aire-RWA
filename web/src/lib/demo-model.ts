@@ -7,6 +7,13 @@ export function installmentsLeft(v: { equity: bigint; target: bigint; share: big
   return Number((missing + v.share - 1n) / v.share);
 }
 
+/** Tenant-facing line for the installments still needed. */
+export function installmentsLeftText(n: number): string {
+  if (n <= 0) return "Llegaste a la meta de participación.";
+  if (n === 1) return "Te falta 1 cuota para llegar a la meta de participación.";
+  return `Te faltan ${n} cuotas para llegar a la meta de participación.`;
+}
+
 /** Percent of each installment that goes to the tenant's savings (0–100). */
 export function splitPercent(v: { share: bigint; installment: bigint }): number {
   if (v.installment <= 0n) return 0;

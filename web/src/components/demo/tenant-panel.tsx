@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatTusdm, friendlyError, scanUrl } from "@/lib/format";
-import { installmentsLeft } from "@/lib/demo-model";
+import { installmentsLeft, installmentsLeftText } from "@/lib/demo-model";
 import { SplitBar } from "@/components/demo/split-bar";
 import {
   connectTenant,
@@ -117,7 +117,7 @@ export function TenantPanel({
               <div className="h-2 rounded-full bg-[#2f6aa8]" style={{ width: `${progress}%` }} />
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
-              Te faltan {installmentsLeft(view)} cuotas para llegar a la meta de participación.
+              {installmentsLeftText(installmentsLeft(view))}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               Tus{" "}

@@ -50,7 +50,8 @@ tenant still gets their savings back. Needs a fresh lease (`lease-open`) and
    `just -f off-chain/Justfile unpause`
 
 Pitch line: "Aunque el operador congele todo, el inquilino nunca pierde su
-plata. Eso no es una promesa en papel, es código."
+ahorro. Eso no es una promesa en papel, es código." (The rent already paid
+stays with the investor; what the exit returns is the escrowed savings.)
 
 The exit ends the lease. Run `lease-open` again and update
 `NEXT_PUBLIC_LEASE_SEED` before the next rehearsal.

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installmentsLeft, splitPercent, timelineEntries } from "./demo-model.ts";
+import { installmentsLeft, installmentsLeftText, splitPercent, timelineEntries } from "./demo-model.ts";
 
 test("installmentsLeft counts the remaining installments", () => {
   assert.equal(installmentsLeft({ equity: 0n, target: 50_000_000n, share: 2_500_000n }), 20);
@@ -38,4 +38,10 @@ test("unknown end reads as closed", () => {
 
 test("empty history gives an empty timeline", () => {
   assert.deepEqual(timelineEntries([], null), []);
+});
+
+test("installmentsLeftText reads naturally for every count", () => {
+  assert.equal(installmentsLeftText(0), "Llegaste a la meta de participación.");
+  assert.equal(installmentsLeftText(1), "Te falta 1 cuota para llegar a la meta de participación.");
+  assert.equal(installmentsLeftText(20), "Te faltan 20 cuotas para llegar a la meta de participación.");
 });

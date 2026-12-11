@@ -80,8 +80,13 @@ const reader = () => contract(undefined as unknown as BrowserWallet);
 export function leaseAddresses(): { escrowAddress: string; equityUnit: string } | null {
   const seed = leaseSeed();
   if (seed === null) return null;
-  const scripts = reader().getScripts(seed);
-  return { escrowAddress: scripts.address, equityUnit: scripts.equityUnit };
+  try {
+    const scripts = reader().getScripts(seed);
+    return { escrowAddress: scripts.address, equityUnit: scripts.equityUnit };
+  } catch {
+    // No bundled blueprint: readLease reports that error in the banner.
+    return null;
+  }
 }
 
 /** Lease state read without a wallet; null when the seed is unset or the lease ended. */

@@ -2,7 +2,13 @@ import { formatTusdm, scanUrl, shortAddress } from "@/lib/format";
 import type { LeaseState } from "@/app/demo/page";
 
 // The contract itself: what it holds and the tokens it issued, both verifiable.
-export function EscrowPanel({ view, pulse }: { view: LeaseState; pulse: number }) {
+export function EscrowPanel({
+  view,
+  pulse,
+}: {
+  view: LeaseState;
+  pulse: number;
+}) {
   return (
     <article className="rounded-2xl border border-[#8cbfe8] bg-[#8cbfe8]/10 p-6">
       <h2 className="font-medium">Escrow (el contrato)</h2>
@@ -10,35 +16,56 @@ export function EscrowPanel({ view, pulse }: { view: LeaseState; pulse: number }
         Guarda el ahorro del inquilino en Cardano.
       </p>
       {view ? (
-        <dl className="mt-6 space-y-4 text-sm">
-          <div>
-            <dt className="text-muted-foreground">tUSDM bloqueados</dt>
-            <dd key={pulse} className="text-2xl font-semibold duration-500 animate-in zoom-in-95">
-              {formatTusdm(view.escrowHeld)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Tokens de participación emitidos</dt>
-            <dd>
-              <a className="underline" href={scanUrl("token", view.equityUnit)} target="_blank" rel="noreferrer">
-                {formatTusdm(view.equity)}
-              </a>
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Dirección del contrato</dt>
-            <dd className="font-mono">
-              <a className="underline" href={scanUrl("address", view.escrowAddress)} target="_blank" rel="noreferrer">
-                {shortAddress(view.escrowAddress)}
-              </a>
-            </dd>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Nadie más que el inquilino puede retirar este ahorro, y solo saliendo del contrato.
+        <>
+          <dl className="mt-6 space-y-4 text-sm">
+            <div>
+              <dt className="text-muted-foreground">tUSDM bloqueados</dt>
+              <dd
+                key={pulse}
+                className="text-2xl font-semibold duration-500 animate-in zoom-in-95"
+              >
+                {formatTusdm(view.escrowHeld)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">
+                Tokens de participación emitidos
+              </dt>
+              <dd>
+                <a
+                  className="underline"
+                  href={scanUrl("token", view.equityUnit)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {formatTusdm(view.equity)}
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Dirección del contrato</dt>
+              <dd className="font-mono">
+                <a
+                  className="underline"
+                  href={scanUrl("address", view.escrowAddress)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {shortAddress(view.escrowAddress)}
+                </a>
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-4 text-xs text-muted-foreground">
+            El inquilino puede retirar este ahorro saliendo del contrato,
+            incluso con el protocolo en pausa. Si llega a la meta, se liquida al
+            inversor.
           </p>
-        </dl>
+        </>
       ) : (
-        <p className="mt-6 text-sm text-muted-foreground">Leyendo la blockchain…</p>
+        <p className="mt-6 text-sm text-muted-foreground">
+          Leyendo la blockchain…
+        </p>
       )}
     </article>
   );
