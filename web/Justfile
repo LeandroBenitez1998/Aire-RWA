@@ -1,0 +1,21 @@
+# Web component (Next.js) — Aire landing page
+# Part of Aire-RWA. Standalone: does not import other components; a future
+# dApp page reads ../blueprint/plutus.json and ../.env per the interface contract.
+
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+build: _install
+    @npm run --silent build
+
+# ponytail: no unit tests yet; lint + typecheck gate the component.
+test: _install
+    @npm run --silent lint
+    @npx next typegen >/dev/null
+    @npx tsc --noEmit
+
+dev: _install
+    npm run dev
+
+clean:
+    @rm -rf node_modules .next
