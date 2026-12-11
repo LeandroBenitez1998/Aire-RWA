@@ -100,6 +100,6 @@ Then run `/cardano-context` to persist Cardano directives into this project. (Ot
 ## Gotchas
 
 - **Don't hand-edit connection URLs in `.env`.** They're populated at runtime by whichever component provides a local endpoint (see Golden rule 3). Blank is a valid state — it means "use the public fallback."
-- **`blueprint/plutus.json` is a build artifact**, not source. It won't exist until an on-chain build has run; regenerate it with `just build` rather than editing it by hand.
+- **`blueprint/plutus.json` is generated but committed.** The deployed web (Vercel) cannot run Aiken, and every lease's escrow address derives from the exact compiled code. Regenerate it with `just build` (never by hand) and commit it together with any validator change; a diff in it means already-open leases live at the old address.
 - **Keep the interface contract intact.** If you add or swap a component, make it read/write the same `blueprint/` and `.env` keys — that's what keeps the stack composable without per-pair glue.
 - **Don't add a top-level `dev` target** or make one component import another's source. Cross-component coupling belongs in the contract, not the code.

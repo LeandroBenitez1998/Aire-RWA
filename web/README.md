@@ -31,6 +31,22 @@ investor panel shows the rent arriving at the treasury wallet.
 The Settings instance comes from `off-chain/settings.json`, written by
 `settings-init`.
 
+## Deploy (Vercel)
+
+`web/vercel.json` builds the linked off-chain library before the app, so the
+project needs:
+
+- **Root Directory:** `web` (keep "Include files outside the root directory"
+  on: the build reads `../off-chain` and `../blueprint`).
+- **Environment variables:** `DEMETER_API_KEY` (mark it sensitive; it never
+  reaches the browser), `NEXT_PUBLIC_LEASE_SEED` and `NEXT_PUBLIC_FUND_SEED`
+  (`<txhash>#<index>`, no quotes in the Vercel UI; current values in
+  `docs/preprod.md`). `NEXT_PUBLIC_*` is inlined at build time: redeploy
+  after changing it.
+
+`blueprint/plutus.json` is committed on purpose: the escrow address of every
+lease derives from the exact compiled validator.
+
 ## Demo script (pause and exit)
 
 The moment that sells the escrow: the operator freezes the protocol, and the

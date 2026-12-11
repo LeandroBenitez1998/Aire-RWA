@@ -24,8 +24,9 @@ off-chain/.env
 .DS_Store
 Thumbs.db
 
-# Build artifacts and local tool state
-/blueprint/plutus.json
+# Build artifacts and local tool state.
+# blueprint/plutus.json is committed: the deployed web needs the exact compiled
+# lease validator, since every lease's escrow address derives from it.
 /on-chain/plutus.json
 /devnet/logs/
 /devnet/yaci-cli.history
