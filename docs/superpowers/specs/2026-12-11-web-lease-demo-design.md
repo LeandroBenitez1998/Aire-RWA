@@ -1,6 +1,6 @@
 # Web lease demo — design
 
-**Goal:** the judge watches a tenant pay a rent-to-own installment from Lace on
+**Goal:** a viewer watches a tenant pay a rent-to-own installment from Lace on
 preprod, and sees the rent land in the investor's wallet, in one page.
 
 ## Roles (decided 2026-12-11)

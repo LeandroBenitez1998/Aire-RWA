@@ -59,7 +59,7 @@ async function balance(provider: YaciProvider, address: string, unit: string): P
 }
 
 (canRun ? describe : describe.skip)("Lease on a Yaci devnet", () => {
-  it("judge scene: pay, pause blocks payment, resident exits while paused; then complete", async () => {
+  it("pause scenario: pay, pause blocks payment, resident exits while paused; then complete", async () => {
     const provider = new YaciProvider(indexerUrl, adminUrl);
     // Operator: opens leases, receives rent and pays installments on the
     // resident's behalf. Resident: a separate wallet that co-signs and exits.

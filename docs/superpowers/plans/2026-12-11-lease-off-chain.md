@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** MeshJS transactions `open`, `pay`, `complete`, `exit` for the lease validator, proven on a Yaci devnet with the judge scene (pay → pause → pay rejected → exit while paused), then run on preprod in tUSDM.
+**Goal:** MeshJS transactions `open`, `pay`, `complete`, `exit` for the lease validator, proven on a Yaci devnet with the pause scenario (pay → pause → pay rejected → exit while paused), then run on preprod in tUSDM.
 
 **Architecture:** Adapt the existing uncommitted `off-chain/src/lease.ts` (written against the old ABI) instead of rewriting it. The payment asset becomes a constructor input; `resident`/`treasury` are encoded as Plutus `Address` data; every output goes to the exact datum address. CLI commands sit next to the gift-card ones in `src/cli.ts` and the Justfile.
 
@@ -86,7 +86,7 @@
 
 - [ ] **Step 5: Commit** `feat(off-chain): lease transactions in the payment asset to exact addresses`.
 
-### Task 3: Judge scene on Yaci devnet
+### Task 3: Pause scenario on Yaci devnet
 
 **Files:**
 - Modify: `off-chain/src/lease.integration.test.ts`
@@ -121,5 +121,5 @@
 
 - [ ] **Step 1:** `just -f off-chain/Justfile settings-init` → save the Settings tx hash.
 - [ ] **Step 2:** `lease-open` with demo terms (installment 10 tUSDM = `10000000`, 2500 bps, target 50 tUSDM), `lease-pay` ×2, `pause`, failed `lease-pay`, `lease-exit`, `unpause`.
-- [ ] **Step 3:** Record every tx hash with its Cardanoscan link in `docs/preprod.md` (the judges' evidence).
+- [ ] **Step 3:** Record every tx hash with its Cardanoscan link in `docs/preprod.md` (the run's evidence).
 - [ ] **Step 4: Commit** `docs: preprod lease run with transaction evidence`.

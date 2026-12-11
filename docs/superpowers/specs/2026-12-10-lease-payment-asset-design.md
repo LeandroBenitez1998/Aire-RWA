@@ -4,7 +4,7 @@ Status: draft, awaiting approval. Scope: `on-chain/validators/lease.ak`, its tes
 
 ## Why
 
-- Judges will ask "why pay rent in a volatile asset in Argentina?". Paying in a stablecoin (tUSDM on preprod) answers it; ADA stays as a fallback.
+- An obvious question is "why pay rent in a volatile asset in Argentina?". Paying in a stablecoin (tUSDM on preprod) answers it; ADA stays as a fallback.
 - `review-contract` findings L1 (stake credential not pinned on rent/equity outputs) and L2 (key-hash length unchecked).
 - Both change the datum/parameter shape, so they land before the off-chain is written.
 
