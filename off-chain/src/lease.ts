@@ -1,0 +1,473 @@
+import {
+  applyParamsToScript,
+  builtinByteString,
+  BuiltTx,
+  deserializeAddress,
+  deserializeDatum,
+  guard,
+  mConStr0,
+  mConStr1,
+  mConStr2,
+  mint,
+  NetworkInput,
+  output,
+  outputReference,
+  referenceInput,
+  resolveScriptHash,
+  serializeAddressObj,
+  spend,
+  stringToHex,
+  TxBuilder,
+  TxWallet,
+  UTxO,
+} from "@meshsdk/core";
+import type { Data, PubKeyAddress, ScriptAddress } from "@meshsdk/core";
+
+import {
+  findSettingsUtxo,
+  findValidator,
+  GiftCardProvider,
+  LANGUAGE_VERSION,
+  SeedUtxo,
+  SettingsRef,
+  bundledBlueprint,
+} from "./contract.js";
+
+// Off-chain bindings for the rent-to-own `lease` validator
+// (spec/rent-to-own.md, on-chain/validators/lease.ak). One parameterised
+// script per lease: its hash is the policy of the `lease` thread NFT and the
+// `equity` tokens, and the script address of the escrow UTxO. A lease is
+// identified by its seed UTxO.
+
+export const LEASE_TOKEN = stringToHex("lease");
+export const EQUITY_TOKEN = stringToHex("equity");
+
+const BPS = 10_000n;
+
+/** The asset installments are paid in. ADA is `("", "")`. */
+export type PayAsset = { policyId: string; assetName: string };
+
+export const ADA: PayAsset = { policyId: "", assetName: "" };
+
+/** tUSDM on preprod (source: `USDM_PREPROD_ASSET` in `@x402/cardano`). */
+export const TUSDM_PREPROD: PayAsset = {
+  policyId: "e675b46e4d2242c991a8932a99db3044e80515ae14b4c4ccf6b3f4c9",
+  assetName: "0014df10745553444d",
+};
+
+/** Mesh asset unit of a payment asset. */
+export function payUnit(a: PayAsset): string {
+  return a.policyId === "" ? "lovelace" : a.policyId + a.assetName;
+}
+
+/**
+ * Mirror of the on-chain `LeaseDatum`: `resident` and `treasury` are bech32
+ * addresses, `operator` a key-hash hex, amounts in base units of the payment
+ * asset.
+ */
+export type LeaseDatum = {
+  resident: string;
+  operator: string;
+  treasury: string;
+  installment: bigint;
+  equityBps: bigint;
+  equityTarget: bigint;
+  paid: bigint;
+  equity: bigint;
+};
+
+/** The fixed terms chosen at Open; `paid` and `equity` start at zero. */
+export type LeaseTerms = Pick<LeaseDatum, "installment" | "equityBps" | "equityTarget">;
+
+export type LeaseScripts = {
+  script: string;
+  policyId: string;
+  /** Script address of the escrow UTxO. */
+  address: string;
+  /** Asset unit of the thread NFT. */
+  leaseUnit: string;
+  /** Asset unit of the equity tokens. */
+  equityUnit: string;
+};
+
+/** A lease UTxO found on chain, with its decoded datum. */
+export type LeaseState = { utxo: UTxO; datum: LeaseDatum; scripts: LeaseScripts };
+
+// Constructor indices of the on-chain redeemers.
+const OPEN = mConStr0([]);
+const SETTLE = mConStr1([]);
+const PAY = mConStr0([]);
+const COMPLETE = mConStr1([]);
+const EXIT = mConStr2([]);
+
+/** Equity share of one installment, as `equity_share` computes it on chain. */
+export function equityShare(d: Pick<LeaseDatum, "installment" | "equityBps">): bigint {
+  return (d.installment * d.equityBps) / BPS;
+}
+
+export type OpenLeaseInput = LeaseTerms & {
+  residentAddress: string;
+  operatorAddress: string;
+  treasuryAddress: string;
+};
+
+const HASH = /^[0-9a-f]{56}$/;
+
+/** Throw on terms the validator's `valid_terms` would reject at Open. */
+export function validateTerms(t: OpenLeaseInput): void {
+  const resident = deserializeAddress(t.residentAddress);
+  if (!resident.pubKeyHash) throw new Error("resident must be a key address (it signs)");
+  if (!HASH.test(resident.pubKeyHash)) throw new Error("resident key hash must be 28 bytes");
+  if (!HASH.test(keyHashOf(t.operatorAddress))) throw new Error("operator key hash must be 28 bytes");
+  const treasury = deserializeAddress(t.treasuryAddress);
+  if (!HASH.test(treasury.pubKeyHash || treasury.scriptHash)) {
+    throw new Error("treasury credential hash must be 28 bytes");
+  }
+  if (t.installment <= 0n) throw new Error("installment must be > 0 units");
+  if (t.equityBps <= 0n || t.equityBps >= BPS) {
+    throw new Error("equityBps must be between 1 and 9999");
+  }
+  if (t.equityTarget <= 0n) throw new Error("equityTarget must be > 0 units");
+  if (equityShare(t) <= 0n) {
+    throw new Error("equity share of one installment rounds to 0: raise installment or equityBps");
+  }
+}
+
+/** On-chain `Address`: Constr 0 [payment credential, Option<Inline stake credential>]. */
+function addressData(bech32: string): Data {
+  const a = deserializeAddress(bech32);
+  const payment = a.pubKeyHash ? mConStr0([a.pubKeyHash]) : mConStr1([a.scriptHash]);
+  const stake = a.stakeCredentialHash
+    ? mConStr0([mConStr0([mConStr0([a.stakeCredentialHash])])])
+    : a.stakeScriptCredentialHash
+      ? mConStr0([mConStr0([mConStr1([a.stakeScriptCredentialHash])])])
+      : mConStr1([]);
+  return mConStr0([payment, stake]);
+}
+
+export function encodeLeaseDatum(d: LeaseDatum): Data {
+  return mConStr0([
+    addressData(d.resident),
+    d.operator,
+    addressData(d.treasury),
+    d.installment,
+    d.equityBps,
+    d.equityTarget,
+    d.paid,
+    d.equity,
+  ]);
+}
+
+type DatumField = { bytes?: string; int?: number | bigint };
+
+export function decodeLeaseDatum(cbor: string, networkId: 0 | 1): LeaseDatum {
+  const { fields } = deserializeDatum<{ fields: DatumField[] }>(cbor);
+  if (fields?.length !== 8) throw new Error("not a LeaseDatum");
+  const bytes = (i: number): string => {
+    const b = fields[i]!.bytes;
+    if (b === undefined) throw new Error(`LeaseDatum field ${i} is not bytes`);
+    return b;
+  };
+  const int = (i: number): bigint => {
+    const n = fields[i]!.int;
+    if (n === undefined) throw new Error(`LeaseDatum field ${i} is not an integer`);
+    return BigInt(n);
+  };
+  const address = (i: number): string =>
+    serializeAddressObj(fields[i] as unknown as PubKeyAddress | ScriptAddress, networkId);
+  return {
+    resident: address(0),
+    operator: bytes(1),
+    treasury: address(2),
+    installment: int(3),
+    equityBps: int(4),
+    equityTarget: int(5),
+    paid: int(6),
+    equity: int(7),
+  };
+}
+
+function lovelaceOf(utxo: UTxO): bigint {
+  return BigInt(utxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
+}
+
+/** Required signers resident (payment key) + operator, once each when the same key. */
+function signersOf(d: LeaseDatum) {
+  return [...new Set([keyHashOf(d.resident), d.operator])].map((keyHash) =>
+    guard.pubKey({ keyHash }),
+  );
+}
+
+function keyHashOf(address: string): string {
+  const { pubKeyHash } = deserializeAddress(address);
+  if (!pubKeyHash) throw new Error(`${address} has no payment key (script address?)`);
+  return pubKeyHash;
+}
+
+export type LeaseContractInput = {
+  provider: GiftCardProvider;
+  network: NetworkInput;
+  /** Pays fees, gets change, signs first. */
+  wallet: TxWallet;
+  /** The Settings instance that can pause payments and completion. */
+  settings: SettingsRef;
+  /** Installments, rent and escrow are denominated in this asset. */
+  payAsset: PayAsset;
+};
+
+export class LeaseContract {
+  private readonly provider: GiftCardProvider;
+  private readonly wallet: TxWallet;
+  private readonly settings: SettingsRef;
+  private readonly payAsset: PayAsset;
+  private readonly builder: TxBuilder;
+  private readonly networkId: 0 | 1;
+
+  constructor(input: LeaseContractInput) {
+    this.provider = input.provider;
+    this.wallet = input.wallet;
+    this.settings = input.settings;
+    this.payAsset = input.payAsset;
+    this.builder = new TxBuilder({ network: input.network, provider: input.provider });
+    // ponytail: any non-mainnet input (preprod, preview, devnet) is testnet id 0.
+    this.networkId = input.network === "mainnet" ? 1 : 0;
+  }
+
+  private compiledCode(): string {
+    if (bundledBlueprint === null) {
+      throw new Error(
+        "No blueprint was bundled into this build. Run the on-chain `just build`, then the off-chain build.",
+      );
+    }
+    return findValidator(bundledBlueprint, "lease.mint");
+  }
+
+  /** Parameterised script, policy id and escrow address of the lease seeded by `seed`. Pure. */
+  getScripts(seed: SeedUtxo): LeaseScripts {
+    const script = applyParamsToScript(
+      this.compiledCode(),
+      [
+        outputReference(seed.txHash, seed.outputIndex),
+        builtinByteString(this.payAsset.policyId),
+        builtinByteString(this.payAsset.assetName),
+        builtinByteString(this.settings.policyId),
+        builtinByteString(this.settings.tokenName),
+      ],
+      "JSON",
+    );
+    const policyId = resolveScriptHash(script, LANGUAGE_VERSION);
+    return {
+      script,
+      policyId,
+      address: this.builder.scriptAddress({ code: script, version: LANGUAGE_VERSION }),
+      leaseUnit: policyId + LEASE_TOKEN,
+      equityUnit: policyId + EQUITY_TOKEN,
+    };
+  }
+
+  private script(scripts: LeaseScripts) {
+    return { code: scripts.script, version: LANGUAGE_VERSION };
+  }
+
+  private async settingsUtxo(): Promise<UTxO> {
+    const utxo = await findSettingsUtxo(this.provider, this.settings);
+    if (utxo === undefined) {
+      throw new Error(
+        `Settings UTxO not found at ${this.settings.address}. Launch it first (\`just settings-init\`).`,
+      );
+    }
+    return utxo;
+  }
+
+  /** The open lease seeded by `seed`, or undefined once completed or exited. */
+  findLease = async (seed: SeedUtxo): Promise<LeaseState | undefined> => {
+    const scripts = this.getScripts(seed);
+    const utxos = await this.provider.fetchAddressUTxOs(scripts.address, scripts.leaseUnit);
+    const utxo = utxos.find((u) => u.output.plutusData !== undefined);
+    if (utxo === undefined) return undefined;
+    return { utxo, datum: decodeLeaseDatum(utxo.output.plutusData!, this.networkId), scripts };
+  };
+
+  private async requireLease(seed: SeedUtxo): Promise<LeaseState> {
+    const lease = await this.findLease(seed);
+    if (lease === undefined) {
+      throw new Error(`No open lease for seed ${seed.txHash}#${seed.outputIndex}`);
+    }
+    return lease;
+  }
+
+  /**
+   * Open a lease: spend one of the wallet's UTxOs as the seed, mint the thread
+   * NFT and lock it with the initial datum. Resident and operator must both
+   * sign: `built.sign({ signers: [residentWallet, operatorWallet] })`. Keep the
+   * returned `seed`: it identifies the lease from now on.
+   */
+  open = async (input: OpenLeaseInput): Promise<{ built: BuiltTx; seed: SeedUtxo }> => {
+    validateTerms(input);
+    const { utxos } = await this.builder.readPayer(this.wallet);
+    const seedUtxo = utxos[0];
+    if (seedUtxo === undefined) throw new Error("No UTxOs found in wallet");
+    const seed: SeedUtxo = { txHash: seedUtxo.txHash, outputIndex: seedUtxo.outputIndex };
+    const scripts = this.getScripts(seed);
+    const datum: LeaseDatum = {
+      resident: input.residentAddress,
+      operator: keyHashOf(input.operatorAddress),
+      treasury: input.treasuryAddress,
+      installment: input.installment,
+      equityBps: input.equityBps,
+      equityTarget: input.equityTarget,
+      paid: 0n,
+      equity: 0n,
+    };
+
+    const built = await this.builder.build(
+      [
+        spend.pubKey({ utxo: seedUtxo, label: "seed" }),
+        mint.plutus({
+          script: this.script(scripts),
+          redeemer: { data: OPEN },
+          assets: { [LEASE_TOKEN]: 1n },
+          label: "openLease",
+        }),
+        // No lovelace: the output holds the minimum it needs (invariant 7: no other tokens).
+        output({
+          address: scripts.address,
+          value: { [scripts.leaseUnit]: 1n },
+          datum: { type: "inline", data: encodeLeaseDatum(datum) },
+          label: "lease",
+        }),
+        signersOf(datum),
+      ],
+      { payer: this.wallet },
+    );
+    return { built, seed };
+  };
+
+  /**
+   * Pay one installment: rent to the treasury (tagged with the lease out-ref),
+   * the equity share into escrow, and the same amount of equity tokens to the
+   * resident. Anyone may pay; the wallet funds it. Fails while paused.
+   */
+  pay = async (
+    seed: SeedUtxo,
+    to: { residentAddress?: string; treasuryAddress?: string } = {},
+  ): Promise<BuiltTx> => {
+    const { utxo, datum, scripts } = await this.requireLease(seed);
+    if (datum.equity >= datum.equityTarget) {
+      throw new Error("Equity target reached: complete the lease instead of paying");
+    }
+    const e = equityShare(datum);
+    const next: LeaseDatum = { ...datum, paid: datum.paid + 1n, equity: datum.equity + e };
+
+    return this.builder.build(
+      [
+        spend.plutus({
+          utxo,
+          script: this.script(scripts),
+          redeemer: { data: PAY },
+          label: "lease",
+        }),
+        mint.plutus({
+          script: this.script(scripts),
+          redeemer: { data: SETTLE },
+          assets: { [EQUITY_TOKEN]: e },
+          label: "equity",
+        }),
+        referenceInput({ utxo: await this.settingsUtxo(), label: "settings" }),
+        output({
+          address: scripts.address,
+          value: { lovelace: lovelaceOf(utxo) + e, [scripts.leaseUnit]: 1n },
+          datum: { type: "inline", data: encodeLeaseDatum(next) },
+          label: "lease",
+        }),
+        output({
+          address: datum.treasury,
+          value: { lovelace: datum.installment - e },
+          // Anti double-satisfaction tag: the spent lease out-ref (invariant 6).
+          datum: { type: "inline", data: mConStr0([utxo.input.txHash, utxo.input.outputIndex]) },
+          label: "rent",
+        }),
+        output({
+          address: datum.resident,
+          value: { [scripts.equityUnit]: e },
+          label: "equityToResident",
+        }),
+      ],
+      { payer: this.wallet },
+    );
+  };
+
+  /**
+   * Complete a lease whose equity reached the target: burn the thread NFT and
+   * release the escrow to the treasury (the deed transfer happens off chain).
+   * Resident and operator sign; the equity tokens stay with the resident as
+   * the ownership record. Fails while paused.
+   */
+  complete = async (seed: SeedUtxo, to: { treasuryAddress?: string } = {}): Promise<BuiltTx> => {
+    const { utxo, datum, scripts } = await this.requireLease(seed);
+    if (datum.equity < datum.equityTarget) {
+      throw new Error(`Equity ${datum.equity} has not reached the target ${datum.equityTarget}`);
+    }
+    return this.builder.build(
+      [
+        spend.plutus({
+          utxo,
+          script: this.script(scripts),
+          redeemer: { data: COMPLETE },
+          label: "lease",
+        }),
+        mint.plutus({
+          script: this.script(scripts),
+          redeemer: { data: SETTLE },
+          assets: { [LEASE_TOKEN]: -1n },
+          label: "burnLease",
+        }),
+        referenceInput({ utxo: await this.settingsUtxo(), label: "settings" }),
+        output({
+          address: datum.treasury,
+          value: { lovelace: lovelaceOf(utxo) },
+          label: "escrow",
+        }),
+        signersOf(datum),
+      ],
+      { payer: this.wallet },
+    );
+  };
+
+  /**
+   * Leave early: burn the thread NFT and every equity token, and take the
+   * escrow back. Needs only the resident's signature and works while paused
+   * (savings are never trapped). The wallet must be the resident's and hold
+   * all `equity` tokens.
+   */
+  exit = async (seed: SeedUtxo, to: { residentAddress?: string } = {}): Promise<BuiltTx> => {
+    const { utxo, datum, scripts } = await this.requireLease(seed);
+    const assets: Record<string, bigint> =
+      datum.equity === 0n
+        ? { [LEASE_TOKEN]: -1n }
+        : { [LEASE_TOKEN]: -1n, [EQUITY_TOKEN]: -datum.equity };
+    return this.builder.build(
+      [
+        spend.plutus({
+          utxo,
+          script: this.script(scripts),
+          redeemer: { data: EXIT },
+          label: "lease",
+        }),
+        mint.plutus({
+          script: this.script(scripts),
+          redeemer: { data: SETTLE },
+          assets,
+          label: "burn",
+        }),
+        output({
+          address: datum.resident,
+          value: { lovelace: lovelaceOf(utxo) },
+          label: "escrow",
+        }),
+        guard.pubKey({ keyHash: keyHashOf(datum.resident) }),
+      ],
+      { payer: this.wallet },
+    );
+  };
+}
