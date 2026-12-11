@@ -119,6 +119,20 @@ export async function readLease(lease?: LeaseContract): Promise<LeaseView | null
   };
 }
 
+/** Hashes of every transaction that touched the escrow address, oldest first. */
+// ponytail: first Blockfrost page only (100 txs); a demo lease never gets close.
+export async function readTimelineTxs(escrowAddress: string): Promise<string[]> {
+  const res = await fetch(`/api/chain/addresses/${escrowAddress}/transactions?order=asc`, {
+    cache: "no-store",
+  });
+  const body = await res.text();
+  // A fresh script address with no history is a 404 for Blockfrost.
+  if (res.status === 404) return [];
+  const problem = chainStatusMessage(res.status, body);
+  if (problem !== null) throw new Error(problem);
+  return (JSON.parse(body) as { tx_hash: string }[]).map((t) => t.tx_hash);
+}
+
 async function signAndSubmit(built: Awaited<ReturnType<LeaseContract["pay"]>>, wallet: BrowserWallet) {
   await built.sign({ signers: [wallet] });
   await built.submit();

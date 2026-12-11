@@ -5,8 +5,16 @@ import { SiteHeader } from "@/components/site-header";
 import { EscrowPanel } from "@/components/demo/escrow-panel";
 import { InvestorPanel } from "@/components/demo/investor-panel";
 import { TenantPanel } from "@/components/demo/tenant-panel";
+import { Timeline } from "@/components/demo/timeline";
+import { timelineEntries, type TimelineEntry } from "@/lib/demo-model";
 import { friendlyError } from "@/lib/format";
-import { leaseSeed, readLease, type LeaseView } from "@/lib/lease-client";
+import {
+  leaseAddresses,
+  leaseSeed,
+  readLease,
+  readTimelineTxs,
+  type LeaseView,
+} from "@/lib/lease-client";
 
 // undefined = loading, null = no lease to show.
 export type LeaseState = LeaseView | null | undefined;
@@ -18,6 +26,22 @@ export default function DemoPage() {
   const [lastTx, setLastTx] = useState<string | null>(null);
   // Bumped on each confirmed payment; replays the split and amount animations.
   const [pulse, setPulse] = useState(0);
+  // True once this page saw its own exit go through; otherwise an ended lease reads "closed".
+  const [exited, setExited] = useState(false);
+  const [txs, setTxs] = useState<string[] | null>(null);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
+
+  // The timeline reads the escrow address, which exists even after the lease ended.
+  const loadTimeline = useCallback(async () => {
+    const addresses = leaseAddresses();
+    if (addresses === null) return;
+    try {
+      setTxs(await readTimelineTxs(addresses.escrowAddress));
+      setTimelineError(null);
+    } catch (err) {
+      setTimelineError(friendlyError(err));
+    }
+  }, []);
 
   // undefined = the read failed (keep the last view; the error shows as a banner).
   const refresh = useCallback(async (): Promise<LeaseView | null | undefined> => {
@@ -25,18 +49,23 @@ export default function DemoPage() {
       const next = await readLease();
       setView(next);
       setLoadError(null);
+      void loadTimeline();
       return next;
     } catch (err) {
       setLoadError(friendlyError(err));
       return undefined;
     }
-  }, []);
+  }, [loadTimeline]);
 
   useEffect(() => {
     readLease()
       .then(setView)
       .catch((err: unknown) => setLoadError(friendlyError(err)));
-  }, []);
+    void loadTimeline();
+  }, [loadTimeline]);
+
+  const entries: TimelineEntry[] | null =
+    txs && timelineEntries(txs, view === null ? (exited ? "exit" : "closed") : null);
 
   const configured = leaseSeed() !== null;
 
@@ -88,12 +117,14 @@ export default function DemoPage() {
               refresh={refresh}
               onTx={setLastTx}
               onPaid={() => setPulse((p) => p + 1)}
+              onExited={() => setExited(true)}
               pulse={pulse}
             />
             <EscrowPanel view={view} pulse={pulse} />
             <InvestorPanel view={view} pulse={pulse} />
           </div>
         )}
+        {configured && <Timeline entries={entries} error={timelineError} />}
       </section>
     </main>
   );

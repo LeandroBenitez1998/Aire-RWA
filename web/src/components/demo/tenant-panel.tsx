@@ -22,6 +22,7 @@ export function TenantPanel({
   refresh,
   onTx,
   onPaid,
+  onExited,
   pulse,
 }: {
   view: LeaseState;
@@ -29,6 +30,8 @@ export function TenantPanel({
   onTx: (hash: string) => void;
   /** Called once the chain shows a payment from this panel. */
   onPaid: () => void;
+  /** Called once the chain shows the lease gone after this panel's exit. */
+  onExited: () => void;
   pulse: number;
 }) {
   const [tenant, setTenant] = useState<Tenant | null>(null);
@@ -51,7 +54,10 @@ export function TenantPanel({
       for (let i = 0; i < POLL_TRIES; i++) {
         await new Promise((r) => setTimeout(r, POLL_MS));
         const next = await refresh();
-        if (label === "exit" && next === null) break;
+        if (label === "exit" && next === null) {
+          onExited();
+          break;
+        }
         if (label === "pay" && next != null && next.paid !== before) {
           onPaid();
           break;
