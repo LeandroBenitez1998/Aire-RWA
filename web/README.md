@@ -1,36 +1,31 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Aire web
 
-## Getting Started
-
-First, run the development server:
+The Aire landing page and the `/demo` lease page (Next.js 16).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+just -f web/Justfile dev    # http://localhost:3000
+just -f web/Justfile test   # unit tests, lint, typecheck
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Lease demo (`/demo`)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+A tenant pays a rent-to-own installment from Lace on Cardano preprod, and the
+investor panel shows the rent arriving at the treasury wallet.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Build the off-chain library once (the web app links it as `aire-off-chain`):
+   `just -f off-chain/Justfile build`.
+2. Open a lease from the CLI (see the root README, "Rent-to-own lease"), with
+   the tenant as resident and the investor's address as treasury.
+3. Create `web/.env.local` (gitignored):
 
-## Learn More
+   ```bash
+   DEMETER_API_KEY=...            # server-only; the browser goes through /api/chain
+   NEXT_PUBLIC_LEASE_SEED=<txhash>#<index>   # printed by lease-open
+   ```
 
-To learn more about Next.js, take a look at the following resources:
+4. In Lace: network **Preprod**, the tenant wallet holds tADA and tUSDM, and
+   **collateral is set** (Settings → Collateral). Without collateral the
+   payment cannot be built.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The Settings instance comes from `off-chain/settings.json`, written by
+`settings-init`.

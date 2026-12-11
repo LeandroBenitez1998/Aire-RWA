@@ -68,6 +68,15 @@ export default function Home() {
             >
               Cómo funciona
             </a>
+            <a
+              href="/demo"
+              className={cn(
+                buttonVariants({ variant: "outline", size: "lg" }),
+                "h-11 border-white/40 bg-white/10 px-5 text-white backdrop-blur hover:bg-white/20 hover:text-white",
+              )}
+            >
+              Ver la demo
+            </a>
           </div>
         </div>
       </section>
