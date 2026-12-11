@@ -56,5 +56,28 @@ create token lovelace: _install
 redeem txhash: _install
     npx tsx src/cli.ts redeem {{txhash}}
 
+# Rent-to-own lease. Amounts are base units of PAY_ASSET (ada | tusdm; default
+# ada on a devnet, tusdm elsewhere). MNEMONIC is the operator; open, complete
+# and exit also need the resident to sign (RESIDENT_MNEMONIC, or pass the
+# operator's own address as the resident). Prints the seed that names the lease.
+lease-open resident treasury installment bps target: _install
+    npx tsx src/cli.ts lease-open {{resident}} {{treasury}} {{installment}} {{bps}} {{target}}
+
+# Pay one installment: rent to the treasury, equity share into escrow. Fails while paused.
+lease-pay seed: _install
+    npx tsx src/cli.ts lease-pay {{seed}}
+
+# Release the escrow to the treasury once equity reached the target. Fails while paused.
+lease-complete seed: _install
+    npx tsx src/cli.ts lease-complete {{seed}}
+
+# Resident leaves early: burns the equity tokens and takes the escrow back. Works while paused.
+lease-exit seed: _install
+    npx tsx src/cli.ts lease-exit {{seed}}
+
+# Show paid installments, equity and target of the lease <seed> (txhash#index).
+lease-status seed: _install
+    npx tsx src/cli.ts lease-status {{seed}}
+
 clean:
     @rm -rf node_modules dist

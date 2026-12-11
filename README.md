@@ -62,6 +62,22 @@ just -f off-chain/Justfile redeem <create-tx-hash>
 
 The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions.
 
+## Rent-to-own lease
+
+The `lease` validator (spec: [`spec/rent-to-own.md`](spec/rent-to-own.md)) is gated by the same Settings instance: pausing blocks payments and completion, never the resident's exit. Installments are paid in the asset chosen by `PAY_ASSET` (`ada` or `tusdm`; default `ada` on a local devnet, `tusdm` otherwise), and amounts are in its base units (lovelace, or millionths of a tUSDM).
+
+```bash
+just -f off-chain/Justfile settings-init
+just -f off-chain/Justfile lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target>
+# prints the seed (txhash#index) that names the lease from now on
+just -f off-chain/Justfile lease-pay <seed>
+just -f off-chain/Justfile lease-status <seed>     # paid, equity / target
+just -f off-chain/Justfile lease-complete <seed>   # equity reached the target: escrow to the treasury
+just -f off-chain/Justfile lease-exit <seed>       # resident leaves: escrow back, equity tokens burned
+```
+
+`MNEMONIC` is the operator's wallet and pays fees. Open, complete and exit also need the resident's signature: set `RESIDENT_MNEMONIC` in `.env`, or pass the operator's own address as the resident for a single-wallet demo. On preprod, each command prints a Cardanoscan link; tUSDM comes from the faucet at tusdm.moneta.global.
+
 ## Devnet: Yaci DevKit
 
 The `devnet/` directory runs a local throwaway chain via Yaci DevKit. `just test-integration` spins it up, runs an integration smoke test, and tears it down; `just -f devnet/Justfile dev` starts a persistent devnet that off-chain components connect to automatically (via `.env`).

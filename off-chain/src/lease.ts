@@ -63,6 +63,24 @@ export function payUnit(a: PayAsset): string {
 }
 
 /**
+ * Payment asset for the CLI: `PAY_ASSET` (`ada` | `tusdm`), else ADA on a
+ * local devnet (no tUSDM there) and tUSDM on a public network.
+ */
+export function payAssetFromEnv(env: Record<string, string | undefined> = process.env): PayAsset {
+  const choice = env.PAY_ASSET?.trim() || ((env.INDEXER_URL ?? "").trim() ? "ada" : "tusdm");
+  if (choice === "ada") return ADA;
+  if (choice === "tusdm") return TUSDM_PREPROD;
+  throw new Error(`PAY_ASSET must be "ada" or "tusdm", got "${choice}"`);
+}
+
+/** A lease id as printed by the CLI: `<txhash>#<index>` of its seed UTxO. */
+export function parseSeed(text: string): SeedUtxo {
+  const m = /^([0-9a-f]{64})#(\d+)$/i.exec(text.trim());
+  if (m === null) throw new Error(`seed must be <txhash>#<index>, got "${text}"`);
+  return { txHash: m[1]!.toLowerCase(), outputIndex: Number(m[2]) };
+}
+
+/**
  * Mirror of the on-chain `LeaseDatum`: `resident` and `treasury` are bech32
  * addresses, `operator` a key-hash hex, amounts in base units of the payment
  * asset.

@@ -12,6 +12,8 @@ import {
   waitForTx,
   waitUntil,
 } from "./node.js";
+import { MeshWallet } from "@meshsdk/core";
+import { LeaseContract, parseSeed, payAssetFromEnv, payUnit, type PayAsset } from "./lease.js";
 import { launchSettings } from "./settings.js";
 
 // Runnable entry point for `just dev` / `npm start` and the Settings and gift
@@ -25,6 +27,13 @@ import { launchSettings } from "./settings.js";
 //   npx tsx src/cli.ts pause | unpause         # propose + apply the pause flag
 //   npx tsx src/cli.ts create <name> <lovelace>
 //   npx tsx src/cli.ts redeem <createTxHash>
+//   npx tsx src/cli.ts lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target>
+//   npx tsx src/cli.ts lease-pay | lease-complete | lease-exit | lease-status <txhash#index>
+//
+// Lease amounts are base units of PAY_ASSET (ada → lovelace, tusdm → 1e-6 USDM).
+// MNEMONIC is the operator's wallet (it pays fees). Open, complete and exit
+// also need the resident's signature: set RESIDENT_MNEMONIC, or use the
+// operator's own address as the resident for a single-wallet demo.
 
 async function printStatus(): Promise<void> {
   if (!hasBundledBlueprint()) {
@@ -201,6 +210,100 @@ async function redeem(createTxHash: string): Promise<void> {
   console.log(`  tx: ${txHash}`);
 }
 
+
+// ---------------------------------- lease -----------------------------------
+
+async function connectLease() {
+  const env = requireEnv();
+  const { settings, wallet, provider } = await connect();
+  const payAsset = payAssetFromEnv();
+  const network = await resolveNetwork(env, provider);
+  const residentWords = process.env.RESIDENT_MNEMONIC?.trim();
+  let resident: MeshWallet | undefined;
+  if (residentWords) {
+    resident = new MeshWallet({
+      networkId: env.networkId,
+      fetcher: provider,
+      submitter: provider,
+      key: { type: "mnemonic", words: residentWords.split(/\s+/) },
+    });
+    await resident.init();
+  }
+  const lease = (w: MeshWallet) =>
+    new LeaseContract({ provider, network, wallet: w, settings: settings.ref, payAsset });
+  return { env, wallet, resident, provider, payAsset, lease };
+}
+
+function txLink(env: GiftCardEnv, txHash: string): string {
+  return env.provider.kind === "yaci" || env.network === "mainnet"
+    ? `  tx: ${txHash}`
+    : `  tx: https://${env.network}.cardanoscan.io/transaction/${txHash}`;
+}
+
+function assetLabel(a: PayAsset): string {
+  return payUnit(a) === "lovelace" ? "lovelace" : "tUSDM (1e-6)";
+}
+
+function bigintArg(name: string, text: string | undefined): bigint {
+  if (text === undefined || !/^\d+$/.test(text)) throw new Error(`${name} must be a whole number, got "${text}"`);
+  return BigInt(text);
+}
+
+async function leaseOpen(args: string[]): Promise<void> {
+  const [residentAddress, treasuryAddress, installment, bps, target] = args;
+  if (residentAddress === undefined || treasuryAddress === undefined) {
+    throw new Error("usage: lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target>");
+  }
+  const { env, wallet, resident, provider, payAsset, lease } = await connectLease();
+  const operatorAddress = await wallet.getChangeAddress();
+  if (await topupOnDevnet(provider, operatorAddress, "10000")) {
+    console.log(`Funded ${operatorAddress.slice(0, 20)}… from the devnet faucet.`);
+  }
+  const { built, seed } = await lease(wallet).open({
+    residentAddress,
+    treasuryAddress,
+    operatorAddress,
+    installment: bigintArg("installment", installment),
+    equityBps: bigintArg("equity-bps", bps),
+    equityTarget: bigintArg("target", target),
+  });
+  await built.sign({ signers: resident ? [wallet, resident] : [wallet] });
+  await built.submit();
+  await waitForTx(provider, built.txHash, operatorAddress);
+  console.log(`Lease opened in ${assetLabel(payAsset)}.`);
+  console.log(txLink(env, built.txHash));
+  console.log(`  seed: ${seed.txHash}#${seed.outputIndex}  (use it for lease-pay / lease-status)`);
+}
+
+async function leaseStatus(seedText: string): Promise<void> {
+  const { wallet, payAsset, lease } = await connectLease();
+  const state = await lease(wallet).findLease(parseSeed(seedText));
+  if (state === undefined) {
+    console.log("No open lease for this seed (completed, exited, or another PAY_ASSET).");
+    return;
+  }
+  const d = state.datum;
+  console.log(`Lease ${seedText} (${assetLabel(payAsset)})`);
+  console.log(`  installment: ${d.installment}  equity share: ${d.equityBps} bps`);
+  console.log(`  paid: ${d.paid} installments`);
+  console.log(`  equity: ${d.equity} / ${d.equityTarget}`);
+  console.log(`  escrow: ${state.scripts.address}`);
+}
+
+async function leaseAct(action: "pay" | "complete" | "exit", seedText: string): Promise<void> {
+  const seed = parseSeed(seedText);
+  const { env, wallet, resident, provider, lease } = await connectLease();
+  // Exit is the resident's own move: their wallet pays and must hold the equity tokens.
+  const payer = action === "exit" ? (resident ?? wallet) : wallet;
+  const built = await lease(payer)[action](seed);
+  const signers = action === "complete" && resident ? [wallet, resident] : [payer];
+  await built.sign({ signers });
+  await built.submit();
+  await waitForTx(provider, built.txHash, await payer.getChangeAddress());
+  console.log(`lease-${action} done.`);
+  console.log(txLink(env, built.txHash));
+}
+
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
 
@@ -235,10 +338,22 @@ async function main(): Promise<void> {
       }
       await redeem(args[0]!);
       break;
+    case "lease-open":
+      await leaseOpen(args);
+      break;
+    case "lease-status":
+    case "lease-pay":
+    case "lease-complete":
+    case "lease-exit":
+      if (args[0] === undefined) throw new Error(`usage: ${command} <txhash#index>`);
+      if (command === "lease-status") await leaseStatus(args[0]);
+      else await leaseAct(command.slice("lease-".length) as "pay" | "complete" | "exit", args[0]);
+      break;
     default:
       throw new Error(
         `Unknown command "${command}". ` +
-          "Use: status | settings-init | pause | unpause | create | redeem",
+          "Use: status | settings-init | pause | unpause | create | redeem | " +
+          "lease-open | lease-pay | lease-complete | lease-exit | lease-status",
       );
   }
 }

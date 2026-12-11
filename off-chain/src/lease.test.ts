@@ -13,6 +13,8 @@ import {
   encodeLeaseDatum,
   equityShare,
   LeaseContract,
+  parseSeed,
+  payAssetFromEnv,
   payUnit,
   TUSDM_PREPROD,
   validateTerms,
@@ -263,5 +265,31 @@ describe.runIf(bundled)("lease transaction parts", () => {
     expect(escrow.output.address).toBe(RESIDENT);
     expect(qty(escrow, TUSDM)).toBe(750_000n);
     expect(qty(escrow, "lovelace")).toBe(2_000_000n);
+  });
+});
+
+describe("CLI inputs", () => {
+  const hash = "ab".repeat(32);
+
+  it("parseSeed reads txhash#index", () => {
+    expect(parseSeed(`${hash}#1`)).toEqual({ txHash: hash, outputIndex: 1 });
+  });
+
+  it("parseSeed rejects anything else", () => {
+    for (const bad of [hash, `${hash}#`, `${hash}#-1`, `${hash}#1.5`, `abc#0`]) {
+      expect(() => parseSeed(bad)).toThrow("seed must be <txhash>#<index>");
+    }
+  });
+
+  it("payAssetFromEnv defaults to ADA on a devnet and tUSDM elsewhere", () => {
+    expect(payAssetFromEnv({ INDEXER_URL: "http://localhost:8080" })).toEqual(ADA);
+    expect(payAssetFromEnv({})).toEqual(TUSDM_PREPROD);
+    expect(payAssetFromEnv({ INDEXER_URL: "  " })).toEqual(TUSDM_PREPROD);
+  });
+
+  it("payAssetFromEnv honours PAY_ASSET and rejects unknown values", () => {
+    expect(payAssetFromEnv({ PAY_ASSET: "tusdm", INDEXER_URL: "x" })).toEqual(TUSDM_PREPROD);
+    expect(payAssetFromEnv({ PAY_ASSET: "ada" })).toEqual(ADA);
+    expect(() => payAssetFromEnv({ PAY_ASSET: "usdt" })).toThrow('PAY_ASSET must be "ada" or "tusdm"');
   });
 });
