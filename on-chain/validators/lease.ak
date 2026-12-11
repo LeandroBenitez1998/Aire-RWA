@@ -1,7 +1,8 @@
 use aiken/collection/dict
 use aiken/collection/list
 use aiken/crypto.{VerificationKeyHash}
-use cardano/address.{Script, VerificationKey}
+use aiken/primitive/bytearray
+use cardano/address.{Address, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId, add, from_asset, from_lovelace}
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, placeholder,
@@ -17,9 +18,9 @@ use protocol_settings
 // tokens and the script address of the escrow UTxO.
 
 pub type LeaseDatum {
-  resident: VerificationKeyHash,
+  resident: Address,
   operator: VerificationKeyHash,
-  treasury: VerificationKeyHash,
+  treasury: Address,
   installment: Int,
   equity_bps: Int,
   equity_target: Int,
@@ -42,13 +43,29 @@ const lease_name = "lease"
 
 const equity_name = "equity"
 
-/// Equity share of one installment, in lovelace.
+/// Equity share of one installment, in base units of the payment asset.
 pub fn equity_share(d: LeaseDatum) -> Int {
   d.installment * d.equity_bps / 10000
 }
 
+/// The resident signs with the payment key of their address.
+pub fn resident_key(d: LeaseDatum) -> VerificationKeyHash {
+  expect VerificationKey(key) = d.resident.payment_credential
+  key
+}
+
+fn credential_hash(address: Address) -> ByteArray {
+  when address.payment_credential is {
+    VerificationKey(h) -> h
+    Script(h) -> h
+  }
+}
+
 fn valid_terms(d: LeaseDatum) -> Bool {
   and {
+    bytearray.length(resident_key(d)) == 28,
+    bytearray.length(d.operator) == 28,
+    bytearray.length(credential_hash(d.treasury)) == 28,
     d.installment > 0,
     d.equity_bps > 0,
     d.equity_bps < 10000,
@@ -117,7 +134,7 @@ validator lease(
           d.paid == 0,
           d.equity == 0,
           valid_terms(d),
-          signed(tx, d.resident),
+          signed(tx, resident_key(d)),
           signed(tx, d.operator),
         }
       }
@@ -165,7 +182,7 @@ validator lease(
             tx.outputs,
             fn(o) {
               and {
-                o.address.payment_credential == VerificationKey(d.treasury),
+                o.address == d.treasury,
                 paid_in(o) >= d.installment - e,
                 o.datum == InlineDatum(tag),
               }
@@ -174,7 +191,7 @@ validator lease(
           list.any(
             tx.outputs,
             fn(o) {
-              o.address.payment_credential == VerificationKey(d.resident) && assets.quantity_of(
+              o.address == d.resident && assets.quantity_of(
                 o.value,
                 policy_id,
                 equity_name,
@@ -186,7 +203,7 @@ validator lease(
       Complete -> and {
           !paused(),
           d.equity >= d.equity_target,
-          signed(tx, d.resident),
+          signed(tx, resident_key(d)),
           signed(tx, d.operator),
           minted(tx, policy_id) == [Pair(lease_name, -1)],
         }
@@ -197,7 +214,7 @@ validator lease(
         } else {
           [Pair(equity_name, -d.equity), Pair(lease_name, -1)]
         }
-        signed(tx, d.resident) && minted(tx, policy_id) == burn
+        signed(tx, resident_key(d)) && minted(tx, policy_id) == burn
       }
     }
   }
@@ -211,11 +228,11 @@ validator lease(
 
 const policy = #"22222222222222222222222222222222222222222222222222222222"
 
-const resident = #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const resident_vkh = #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 const operator = #"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
-const treasury = #"cccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+const treasury_key = #"cccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 
 const tusdm_policy = #"33333333333333333333333333333333333333333333333333333333"
 
@@ -257,13 +274,16 @@ fn lease_output(pay: (PolicyId, AssetName), d: LeaseDatum) -> Output {
   }
 }
 
-fn key_output(key: VerificationKeyHash, value: Assets) -> Output {
-  Output {
-    address: address.from_verification_key(key),
-    value,
-    datum: NoDatum,
-    reference_script: None,
-  }
+const resident: Address =
+  address.from_verification_key(resident_vkh)
+    |> address.with_delegation_key(
+        #"dddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      )
+
+const treasury: Address = address.from_verification_key(treasury_key)
+
+fn key_output(addr: Address, value: Assets) -> Output {
+  Output { address: addr, value, datum: NoDatum, reference_script: None }
 }
 
 fn lease_input(pay: (PolicyId, AssetName), d: LeaseDatum) -> Input {
@@ -315,12 +335,15 @@ fn open_tx(d: LeaseDatum) -> Transaction {
     inputs: [
       Input {
         output_reference: mock_output_reference(0),
-        output: key_output(operator, from_lovelace(5_000_000)),
+        output: key_output(
+          address.from_verification_key(operator),
+          from_lovelace(5_000_000),
+        ),
       },
     ],
     outputs: [lease_output(ada, d)],
     mint: from_asset(policy, lease_name, 1),
-    extra_signatories: [resident, operator],
+    extra_signatories: [resident_vkh, operator],
   }
 }
 
@@ -354,7 +377,7 @@ fn settle_tx(d: LeaseDatum, mint: Assets) -> Transaction {
     inputs: [lease_input(ada, d)],
     outputs: [key_output(treasury, from_lovelace(2_000_000 + d.equity))],
     mint,
-    extra_signatories: [resident, operator],
+    extra_signatories: [resident_vkh, operator],
   }
 }
 
@@ -374,7 +397,7 @@ test open_fails_without_operator_signature() fail {
   run_mint(
     ada,
     Open,
-    Transaction { ..open_tx(terms(0, 0)), extra_signatories: [resident] },
+    Transaction { ..open_tx(terms(0, 0)), extra_signatories: [resident_vkh] },
   )
 }
 
@@ -499,7 +522,7 @@ test exit_succeeds_while_paused_without_settings() {
     |> add(policy, equity_name, -250_000)
   let tx = Transaction {
     ..settle_tx(terms(1, 250_000), burn),
-    extra_signatories: [resident],
+    extra_signatories: [resident_vkh],
   }
   run_spend(ada, terms(1, 250_000), Exit, tx)
 }
@@ -530,4 +553,74 @@ test exit_fails_without_resident_signature() fail {
     extra_signatories: [operator],
   }
   run_spend(ada, terms(1, 250_000), Exit, tx)
+}
+
+fn rent_to(tx: Transaction, addr: Address) -> Transaction {
+  expect [cont, rent, eq] = tx.outputs
+  Transaction { ..tx, outputs: [cont, Output { ..rent, address: addr }, eq] }
+}
+
+test pay_fails_rent_to_other_stake_credential() fail {
+  let tx = pay_tx(ada, terms(0, 0))
+  let mangled = treasury
+    |> address.with_delegation_key(
+        #"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      )
+  run_spend(ada, terms(0, 0), Pay, rent_to(tx, mangled))
+}
+
+test pay_fails_equity_to_other_stake_credential() fail {
+  let tx = pay_tx(ada, terms(0, 0))
+  expect [cont, rent, eq] = tx.outputs
+  let mangled = address.from_verification_key(resident_vkh)
+    |> address.with_delegation_key(
+        #"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      )
+  run_spend(
+    ada,
+    terms(0, 0),
+    Pay,
+    Transaction {
+      ..tx,
+      outputs: [cont, rent, Output { ..eq, address: mangled }],
+    },
+  )
+}
+
+test pay_succeeds_to_script_treasury() {
+  let fund = address.from_script(
+    #"55555555555555555555555555555555555555555555555555555555",
+  )
+  let d = LeaseDatum { ..terms(0, 0), treasury: fund }
+  let tx = pay_tx(ada, d)
+  expect [cont, _, _] = tx.outputs
+  let tx = rent_to(tx, fund)
+  let next = LeaseDatum { ..d, paid: 1, equity: 250_000 }
+  let fixed = Transaction {
+    ..tx,
+    outputs: [lease_output(ada, next), ..list.drop(tx.outputs, 1)],
+  }
+  cont.address == address.from_script(policy) && run_spend(ada, d, Pay, fixed)
+}
+
+test open_fails_with_script_resident() fail {
+  run_mint(
+    ada,
+    Open,
+    open_tx(
+      LeaseDatum { ..terms(0, 0), resident: address.from_script(resident_vkh) },
+    ),
+  )
+}
+
+test open_fails_with_short_operator_hash() fail {
+  let short = #"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  run_mint(
+    ada,
+    Open,
+    Transaction {
+      ..open_tx(LeaseDatum { ..terms(0, 0), operator: short }),
+      extra_signatories: [resident_vkh, short],
+    },
+  )
 }
