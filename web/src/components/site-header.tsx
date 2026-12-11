@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Cloud } from "lucide-react";
+import Image from "next/image";
 import { buttonVariants } from "@/components/ui/button";
 import {
   NavigationMenu,
@@ -71,7 +71,7 @@ export function SiteHeader() {
             href="/"
             className="flex items-center gap-2 text-lg font-semibold tracking-tight"
           >
-            <Cloud className="size-6" aria-hidden="true" />
+            <Image src="/aire-mark.png" alt="" width={24} height={24} priority />
             Aire
           </Link>
         </div>

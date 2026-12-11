@@ -3,6 +3,9 @@ import { CloudShader } from "@/components/ui/cloud-shader";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { SiteHeader } from "@/components/site-header";
+import Image from "next/image";
+import Link from "next/link";
+import MagnetLines from "@/components/ui/magnet-lines";
 
 const PILLARS = [
   {
@@ -101,6 +104,36 @@ export default function Home() {
           garantizan rendimientos ni plazos de adjudicación.
         </p>
       </section>
+
+      <footer className="relative isolate h-[420px] overflow-hidden bg-[#0b2547] text-white">
+        <MagnetLines
+          className="absolute inset-0 -z-10"
+          lineColor="#8cbfe8"
+          accentColor="#ffffff"
+          spacing={26}
+          lineWidth={2}
+          lineHeight={15}
+          mode="orbit"
+          shape="line"
+          radius={160}
+          fade={0.65}
+          edgeFade={0.5}
+          tiltX={55}
+        />
+        <div className="pointer-events-none mx-auto flex h-full max-w-6xl flex-col justify-between px-6 py-12">
+          <Link
+            href="/"
+            className="pointer-events-auto flex w-fit items-center gap-2 text-lg font-semibold tracking-tight"
+          >
+            <Image src="/aire-mark.png" alt="" width={28} height={28} />
+            Aire
+          </Link>
+          <div className="flex flex-wrap items-end justify-between gap-4 text-sm text-white/70">
+            <p>Alquiler con camino a la propiedad, sobre Cardano.</p>
+            <p>© 2026 Aire</p>
+          </div>
+        </div>
+      </footer>
     </main>
   );
 }
