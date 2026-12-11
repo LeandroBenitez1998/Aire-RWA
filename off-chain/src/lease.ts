@@ -220,6 +220,20 @@ function keyHashOf(address: string): string {
   return pubKeyHash;
 }
 
+/**
+ * Throw before submit when none of `signerAddresses` holds the payment key of
+ * `required` (the node would reject the tx for a missing witness).
+ */
+export function requireSigner(required: string, signerAddresses: string[], role: string): void {
+  const key = keyHashOf(required);
+  if (!signerAddresses.some((a) => keyHashOf(a) === key)) {
+    throw new Error(
+      `${role} must sign, but no signing wallet holds the payment key of ${required}. ` +
+        "Set RESIDENT_MNEMONIC to that wallet.",
+    );
+  }
+}
+
 export type LeaseContractInput = {
   provider: GiftCardProvider;
   network: NetworkInput;
@@ -445,6 +459,19 @@ export function payParts(
   const rentOutput =
     unit === "lovelace" ? rentPart(maxOf(rent, minCoin(rentPart(), { coinsPerUtxoSize }))) : rentPart();
 
+  const leasePart = (value: Record<string, bigint>) =>
+    output({
+      address: scripts.address,
+      value,
+      datum: { type: "inline", data: encodeLeaseDatum(next) },
+      label: "lease",
+    });
+  const grown = { ...before, [unit]: (before[unit] ?? 0n) + e };
+  // Lovelace never decreases (the validator's drain guard for non-ADA leases), but it
+  // may have to grow: a first tUSDM deposit or a longer datum raises the min-UTxO.
+  const leaseLovelace = maxOf(grown.lovelace ?? 0n, minCoin(leasePart(grown), { coinsPerUtxoSize }));
+  const leaseOutput = leasePart({ ...grown, lovelace: leaseLovelace });
+
   return [
     spend.plutus({ utxo, script: leaseScript(scripts), redeemer: { data: PAY }, label: "lease" }),
     mint.plutus({
@@ -454,13 +481,7 @@ export function payParts(
       label: "equity",
     }),
     referenceInput({ utxo: settingsUtxo, label: "settings" }),
-    // Lovelace never decreases (the validator's drain guard for non-ADA leases).
-    output({
-      address: scripts.address,
-      value: { ...before, [unit]: (before[unit] ?? 0n) + e },
-      datum: { type: "inline", data: encodeLeaseDatum(next) },
-      label: "lease",
-    }),
+    leaseOutput,
     rentOutput,
     output({ address: datum.resident, value: { [scripts.equityUnit]: e }, label: "equityToResident" }),
   ];

@@ -13,7 +13,7 @@ import {
   waitUntil,
 } from "./node.js";
 import { MeshWallet } from "@meshsdk/core";
-import { LeaseContract, parseSeed, payAssetFromEnv, payUnit, type PayAsset } from "./lease.js";
+import { LeaseContract, parseSeed, payAssetFromEnv, payUnit, requireSigner, type PayAsset } from "./lease.js";
 import { launchSettings } from "./settings.js";
 
 // Runnable entry point for `just dev` / `npm start` and the Settings and gift
@@ -259,6 +259,8 @@ async function leaseOpen(args: string[]): Promise<void> {
   if (await topupOnDevnet(provider, operatorAddress, "10000")) {
     console.log(`Funded ${operatorAddress.slice(0, 20)}… from the devnet faucet.`);
   }
+  const signers = resident ? [wallet, resident] : [wallet];
+  requireSigner(residentAddress, await Promise.all(signers.map((w) => w.getChangeAddress())), "The resident");
   const { built, seed } = await lease(wallet).open({
     residentAddress,
     treasuryAddress,
@@ -267,7 +269,7 @@ async function leaseOpen(args: string[]): Promise<void> {
     equityBps: bigintArg("equity-bps", bps),
     equityTarget: bigintArg("target", target),
   });
-  await built.sign({ signers: resident ? [wallet, resident] : [wallet] });
+  await built.sign({ signers });
   await built.submit();
   await waitForTx(provider, built.txHash, operatorAddress);
   console.log(`Lease opened in ${assetLabel(payAsset)}.`);
@@ -295,8 +297,13 @@ async function leaseAct(action: "pay" | "complete" | "exit", seedText: string): 
   const { env, wallet, resident, provider, lease } = await connectLease();
   // Exit is the resident's own move: their wallet pays and must hold the equity tokens.
   const payer = action === "exit" ? (resident ?? wallet) : wallet;
-  const built = await lease(payer)[action](seed);
   const signers = action === "complete" && resident ? [wallet, resident] : [payer];
+  if (action !== "pay") {
+    const state = await lease(payer).findLease(seed);
+    if (state === undefined) throw new Error(`No open lease for seed ${seedText}`);
+    requireSigner(state.datum.resident, await Promise.all(signers.map((w) => w.getChangeAddress())), "The resident");
+  }
+  const built = await lease(payer)[action](seed);
   await built.sign({ signers });
   await built.submit();
   await waitForTx(provider, built.txHash, await payer.getChangeAddress());

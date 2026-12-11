@@ -1,4 +1,4 @@
-import { pubKeyAddress, scriptAddress, serializeAddressObj, serializeData } from "@meshsdk/core";
+import { minCoin, pubKeyAddress, scriptAddress, serializeAddressObj, serializeData } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 
 import { hasBundledBlueprint } from "./contract.js";
@@ -14,6 +14,7 @@ import {
   equityShare,
   LeaseContract,
   parseSeed,
+  requireSigner,
   payAssetFromEnv,
   payUnit,
   TUSDM_PREPROD,
@@ -208,7 +209,25 @@ describe.runIf(bundled)("lease transaction parts", () => {
   it("pay keeps lovelace and adds e tUSDM", () => {
     const parts = payParts(leaseState(TUSDM_PREPROD, OPEN), TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE);
     const lease = out(parts, "lease");
-    expect(qty(lease, "lovelace")).toBe(2_000_000n);
+    expect(qty(lease, "lovelace")).toBeGreaterThanOrEqual(2_000_000n);
+    expect(qty(lease, TUSDM)).toBe(250_000n);
+  });
+
+  it("pay tops a tUSDM escrow up to min-UTxO when the new asset raises it", () => {
+    const state = leaseState(TUSDM_PREPROD, OPEN);
+    // Escrow as opened: only the minimum lovelace for NFT + datum, no tUSDM yet.
+    const opened: LeaseState = {
+      ...state,
+      utxo: {
+        ...state.utxo,
+        output: {
+          ...state.utxo.output,
+          amount: [{ unit: "lovelace", quantity: "1000000" }, { unit: state.scripts.leaseUnit, quantity: "1" }],
+        },
+      },
+    };
+    const lease = out(payParts(opened, TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE), "lease");
+    expect(qty(lease, "lovelace")).toBe(BigInt(minCoin(lease, { coinsPerUtxoSize: COINS_PER_UTXO_SIZE })));
     expect(qty(lease, TUSDM)).toBe(250_000n);
   });
 
@@ -291,5 +310,17 @@ describe("CLI inputs", () => {
     expect(payAssetFromEnv({ PAY_ASSET: "tusdm", INDEXER_URL: "x" })).toEqual(TUSDM_PREPROD);
     expect(payAssetFromEnv({ PAY_ASSET: "ada" })).toEqual(ADA);
     expect(() => payAssetFromEnv({ PAY_ASSET: "usdt" })).toThrow('PAY_ASSET must be "ada" or "tusdm"');
+  });
+});
+
+describe("requireSigner", () => {
+  it("passes when a signing wallet holds the required payment key", () => {
+    expect(() => requireSigner(RESIDENT, [TREASURY, RESIDENT], "resident")).not.toThrow();
+  });
+
+  it("fails before submit when no signing wallet holds the key", () => {
+    expect(() => requireSigner(RESIDENT, [TREASURY], "resident")).toThrow(
+      "resident must sign, but no signing wallet holds the payment key of",
+    );
   });
 });
