@@ -177,6 +177,10 @@ validator lease(
           cont.address == own.output.address,
           clean_value(cont, policy_id, pay_policy, pay_name),
           paid_in(cont) >= paid_in(own.output) + e,
+          // For non-ADA leases a payer must not drain the escrow's lovelace.
+          pay_policy == "" || assets.lovelace_of(cont.value) >= assets.lovelace_of(
+            own.output.value,
+          ),
           next == LeaseDatum { ..d, paid: d.paid + 1, equity: d.equity + e },
           list.any(
             tx.outputs,
@@ -622,5 +626,51 @@ test open_fails_with_short_operator_hash() fail {
       ..open_tx(LeaseDatum { ..terms(0, 0), operator: short }),
       extra_signatories: [resident_vkh, short],
     },
+  )
+}
+
+test settle_fails_without_lease_input() fail {
+  run_mint(
+    ada,
+    Settle,
+    Transaction {
+      ..placeholder,
+      inputs: [
+        Input {
+          output_reference: mock_output_reference(0),
+          output: key_output(treasury, from_lovelace(5_000_000)),
+        },
+      ],
+      mint: from_asset(policy, equity_name, 1),
+    },
+  )
+}
+
+test settle_fails_with_lease_as_reference_input() fail {
+  run_mint(
+    ada,
+    Settle,
+    Transaction {
+      ..placeholder,
+      reference_inputs: [lease_input(ada, terms(0, 0))],
+      mint: from_asset(policy, equity_name, 1),
+    },
+  )
+}
+
+test pay_fails_draining_lovelace_tusdm() fail {
+  let tx = pay_tx(tusdm, terms(0, 0))
+  expect [cont, rent, eq] = tx.outputs
+  let drained = Output {
+    ..cont,
+    value: from_lovelace(1_000_000)
+      |> add(tusdm_policy, "tUSDM", 250_000)
+      |> add(policy, lease_name, 1),
+  }
+  run_spend(
+    tusdm,
+    terms(0, 0),
+    Pay,
+    Transaction { ..tx, outputs: [drained, rent, eq] },
   )
 }

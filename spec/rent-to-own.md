@@ -97,7 +97,7 @@ Common: the spent input holds the `lease` NFT and an inline `LeaseDatum`.
 
 | Redeemer | Paused? | Must hold |
 |---|---|---|
-| `Pay` | must be `False` | `equity < equity_target`; mint is exactly `+e equity`; exactly one continuing output at this address (same full address) whose value is only lovelace + the `lease` NFT + the payment asset, with payment asset ≥ input's + `e`, and inline datum equal to the input datum except `paid + 1` and `equity + e`; an output whose address **equals** `treasury` carries ≥ `rent` of the payment asset **and an inline datum equal to the spent lease `OutputReference`** (anti double-satisfaction); an output whose address equals `resident` carries the `e` new equity tokens. |
+| `Pay` | must be `False` | `equity < equity_target`; mint is exactly `+e equity`; exactly one continuing output at this address (same full address) whose value is only lovelace + the `lease` NFT + the payment asset, with payment asset ≥ input's + `e` (and, for non-ADA leases, lovelace ≥ input's, so a payer cannot drain the min-ADA deposit), and inline datum equal to the input datum except `paid + 1` and `equity + e`; an output whose address **equals** `treasury` carries ≥ `rent` of the payment asset **and an inline datum equal to the spent lease `OutputReference`** (anti double-satisfaction); an output whose address equals `resident` carries the `e` new equity tokens. |
 | `Complete` | must be `False` | `equity ≥ equity_target`; `resident` and `operator` sign; mint is exactly `-1 lease` (equity tokens stay with the resident as the ownership record). Escrow is free (by convention to `treasury`). |
 | `Exit` | ignored | `resident` signs; mint is exactly `-1 lease` and `-equity equity`. Escrow is free (by convention to the resident). |
 
