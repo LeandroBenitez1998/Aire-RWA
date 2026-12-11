@@ -14,7 +14,10 @@ export default function DemoPage() {
   const [view, setView] = useState<LeaseState>(undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const refresh = useCallback(async (): Promise<LeaseView | null> => {
+  const [lastTx, setLastTx] = useState<string | null>(null);
+
+  // undefined = the read failed (keep the last view; the error shows as a banner).
+  const refresh = useCallback(async (): Promise<LeaseView | null | undefined> => {
     try {
       const next = await readLease();
       setView(next);
@@ -22,7 +25,7 @@ export default function DemoPage() {
       return next;
     } catch (err) {
       setLoadError(friendlyError(err));
-      return null;
+      return undefined;
     }
   }, []);
 
@@ -49,21 +52,35 @@ export default function DemoPage() {
           inversor y otra queda en escrow como participación a su nombre.
         </p>
 
+        {loadError && (
+          <p role="alert" className="mt-10 rounded-2xl border border-red-300 p-6 text-sm text-red-700">
+            {loadError}
+          </p>
+        )}
         {!configured ? (
           <p className="mt-10 rounded-2xl border p-6 text-sm">
             Falta configurar NEXT_PUBLIC_LEASE_SEED en web/.env.local.
           </p>
-        ) : loadError ? (
-          <p className="mt-10 rounded-2xl border border-red-300 p-6 text-sm text-red-700">
-            {loadError}
-          </p>
         ) : view === null ? (
           <p className="mt-10 rounded-2xl border p-6 text-sm">
             Este contrato ya terminó (completado o el inquilino salió).
+            {lastTx && (
+              <>
+                {" "}
+                <a
+                  className="underline"
+                  href={`https://preprod.cardanoscan.io/transaction/${lastTx}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Ver la última transacción en Cardanoscan
+                </a>
+              </>
+            )}
           </p>
         ) : (
           <div className="mt-10 grid gap-6 md:grid-cols-2">
-            <TenantPanel view={view} refresh={refresh} />
+            <TenantPanel view={view} refresh={refresh} onTx={setLastTx} />
             <InvestorPanel view={view} />
           </div>
         )}

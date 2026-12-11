@@ -9,7 +9,7 @@ export function formatTusdm(base: bigint): string {
 }
 
 const MESSAGES: Array<[RegExp, string]> = [
-  [/Spend\[0\] failed/, "El protocolo está en pausa o el pago no cumple las reglas del contrato."],
+  [/spend "lease".*failed|Spend\[\d+\] failed/, "El protocolo está en pausa o el pago no cumple las reglas del contrato."],
   [/Equity target reached/, "Ya alcanzaste la meta: el contrato se completa, no se paga más."],
   [/must sign/, "Esta wallet no es la del inquilino del contrato."],
   [/collateral/i, "Configurá el colateral en Lace (Configuración → Colateral) y probá de nuevo."],
@@ -19,4 +19,14 @@ const MESSAGES: Array<[RegExp, string]> = [
 export function friendlyError(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err);
   return MESSAGES.find(([pattern]) => pattern.test(text))?.[1] ?? text;
+}
+
+/** Why a /api/chain probe failed, or null when it answered 2xx. */
+export function chainStatusMessage(status: number, body: string): string | null {
+  if (status >= 200 && status < 300) return null;
+  if (body.includes("DEMETER_API_KEY")) {
+    return "El servidor no tiene configurada la conexión a Cardano (DEMETER_API_KEY en web/.env.local).";
+  }
+  if (status === 429) return "Demasiadas consultas a la blockchain. Esperá unos segundos y recargá.";
+  return `No pudimos leer la blockchain (HTTP ${status}).`;
 }

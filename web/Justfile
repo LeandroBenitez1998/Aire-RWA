@@ -1,8 +1,9 @@
 # Web component (Next.js) — Aire landing page
-# Part of Aire-RWA. Standalone: does not import other components; a future
-# dApp page reads ../blueprint/plutus.json and ../.env per the interface contract.
+# Part of Aire-RWA. The /demo page links the off-chain library (file:../off-chain)
+# and its settings.json, so _install builds off-chain first when its dist/ is missing.
 
 _install:
+    @if [ ! -d ../off-chain/dist ]; then just -f ../off-chain/Justfile build; fi
     @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
 
 build: _install

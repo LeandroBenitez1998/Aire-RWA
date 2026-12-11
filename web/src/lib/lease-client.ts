@@ -13,6 +13,7 @@ import {
   type SeedUtxo,
 } from "aire-off-chain";
 import deployment from "../../../off-chain/settings.json";
+import { chainStatusMessage } from "./format";
 
 export type LeaseView = {
   paid: bigint;
@@ -66,6 +67,11 @@ export async function connectTenant(
 export async function readLease(lease?: LeaseContract): Promise<LeaseView | null> {
   const seed = leaseSeed();
   if (seed === null) return null;
+  // Mesh's provider turns any HTTP failure into "no UTxOs", which would read as
+  // "lease ended". Probe the proxy first so a config or quota error surfaces.
+  const probe = await fetch("/api/chain/blocks/latest", { cache: "no-store" });
+  const problem = chainStatusMessage(probe.status, await probe.text());
+  if (problem !== null) throw new Error(problem);
   // Reading needs no signer; the wallet slot is never used by findLease.
   const reader = lease ?? contract(undefined as unknown as BrowserWallet);
   const state = await reader.findLease(seed);

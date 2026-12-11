@@ -18,9 +18,11 @@ const POLL_TRIES = 18; // ~3 minutes
 export function TenantPanel({
   view,
   refresh,
+  onTx,
 }: {
   view: LeaseState;
-  refresh: () => Promise<LeaseView | null>;
+  refresh: () => Promise<LeaseView | null | undefined>;
+  onTx: (hash: string) => void;
 }) {
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -36,11 +38,13 @@ export function TenantPanel({
       const before = view?.paid;
       const hash = await action(tenant);
       setTxHash(hash);
-      // Wait for the chain to show the new lease state (or its end).
+      onTx(hash);
+      // Wait for the chain to show the new state: the lease gone after an exit,
+      // a higher `paid` after a payment. A failed read (undefined) keeps waiting.
       for (let i = 0; i < POLL_TRIES; i++) {
         await new Promise((r) => setTimeout(r, POLL_MS));
         const next = await refresh();
-        if (next === null || next.paid !== before) break;
+        if (label === "exit" ? next === null : next != null && next.paid !== before) break;
       }
     } catch (err) {
       setError(friendlyError(err));
