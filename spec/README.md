@@ -21,5 +21,7 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
+- [`rent-to-own.md`](rent-to-own.md): the Aire rent-to-own protocol (lease
+  escrow + progressive equity tokens).
 - [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
-  generated project. Replace it with your own protocol's spec.
+  generated project. Removed once `rent-to-own` is implemented.
