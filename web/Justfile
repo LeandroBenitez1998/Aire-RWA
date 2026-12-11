@@ -8,8 +8,8 @@ _install:
 build: _install
     @npm run --silent build
 
-# ponytail: no unit tests yet; lint + typecheck gate the component.
 test: _install
+    @npm run --silent test
     @npm run --silent lint
     @npx next typegen >/dev/null
     @npx tsc --noEmit
