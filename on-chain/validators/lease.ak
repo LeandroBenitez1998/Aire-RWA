@@ -131,6 +131,12 @@ validator lease(
           list.any(tx.inputs, fn(i) { i.output_reference == seed }),
           minted(tx, policy_id) == [Pair(lease_name, 1)],
           clean_value(out, policy_id, pay_policy, pay_name),
+          // No savings outside the equity counter (ADA escrows only hold min-UTxO).
+          pay_policy == "" || assets.quantity_of(
+            out.value,
+            pay_policy,
+            pay_name,
+          ) == 0,
           d.paid == 0,
           d.equity == 0,
           valid_terms(d),
@@ -160,10 +166,45 @@ validator lease(
     let paused = fn() {
       protocol_settings.read(tx, settings_policy, settings_token_name).pause_protocol
     }
+    // At least `amount` of the payment asset reaches `to`, tagged with this
+    // lease's out-ref so one output cannot satisfy two leases (invariant 6).
+    let tag: Data = own_ref
+    let delivers = fn(to: Address, amount: Int) {
+      list.any(
+        tx.outputs,
+        fn(o) {
+          and {
+            o.address == to,
+            paid_in(o) >= amount,
+            o.datum == InlineDatum(tag),
+          }
+        },
+      )
+    }
+    let equity_of = fn(v: Assets) {
+      assets.quantity_of(v, policy_id, equity_name)
+    }
     when rdmr is {
       Pay -> {
         let e = equity_share(d)
-        let tag: Data = own_ref
+        // Equity already in the inputs plus the minted e must all reach the
+        // resident, so held tokens cannot stand in for the new ones.
+        let held = list.foldl(
+          tx.inputs,
+          0,
+          fn(i, acc) { acc + equity_of(i.output.value) },
+        )
+        let to_resident = list.foldl(
+          tx.outputs,
+          0,
+          fn(o, acc) {
+            if o.address == d.resident {
+              acc + equity_of(o.value)
+            } else {
+              acc
+            }
+          },
+        )
         expect [cont] = list.filter(
           tx.outputs,
           fn(o) { o.address.payment_credential == Script(policy_id) },
@@ -182,26 +223,8 @@ validator lease(
             own.output.value,
           ),
           next == LeaseDatum { ..d, paid: d.paid + 1, equity: d.equity + e },
-          list.any(
-            tx.outputs,
-            fn(o) {
-              and {
-                o.address == d.treasury,
-                paid_in(o) >= d.installment - e,
-                o.datum == InlineDatum(tag),
-              }
-            },
-          ),
-          list.any(
-            tx.outputs,
-            fn(o) {
-              o.address == d.resident && assets.quantity_of(
-                o.value,
-                policy_id,
-                equity_name,
-              ) >= e
-            },
-          ),
+          delivers(d.treasury, d.installment - e),
+          to_resident >= held + e,
         }
       }
       Complete -> and {
@@ -210,6 +233,7 @@ validator lease(
           signed(tx, resident_key(d)),
           signed(tx, d.operator),
           minted(tx, policy_id) == [Pair(lease_name, -1)],
+          delivers(d.treasury, paid_in(own.output)),
         }
       // Never gated by pause: savings cannot be trapped (invariant 5).
       Exit -> {
@@ -218,7 +242,11 @@ validator lease(
         } else {
           [Pair(equity_name, -d.equity), Pair(lease_name, -1)]
         }
-        signed(tx, resident_key(d)) && minted(tx, policy_id) == burn
+        and {
+          signed(tx, resident_key(d)),
+          minted(tx, policy_id) == burn,
+          delivers(d.resident, paid_in(own.output)),
+        }
       }
     }
   }
@@ -375,11 +403,18 @@ fn pay_tx(pay: (PolicyId, AssetName), d: LeaseDatum) -> Transaction {
     |> with_settings(False)
 }
 
-fn settle_tx(d: LeaseDatum, mint: Assets) -> Transaction {
+// Releases the whole ADA escrow to `to`, tagged with the lease out-ref.
+fn settle_tx(d: LeaseDatum, mint: Assets, to: Address) -> Transaction {
+  let tag: Data = mock_output_reference(1)
   Transaction {
     ..placeholder,
     inputs: [lease_input(ada, d)],
-    outputs: [key_output(treasury, from_lovelace(2_000_000 + d.equity))],
+    outputs: [
+      Output {
+        ..key_output(to, from_lovelace(2_000_000 + d.equity)),
+        datum: InlineDatum(tag),
+      },
+    ],
     mint,
     extra_signatories: [resident_vkh, operator],
   }
@@ -510,13 +545,21 @@ test pay_fails_after_target() fail {
 }
 
 test complete_succeeds() {
-  let tx = settle_tx(terms(2, 500_000), from_asset(policy, lease_name, -1))
+  let tx = settle_tx(
+    terms(2, 500_000),
+    from_asset(policy, lease_name, -1),
+    treasury,
+  )
     |> with_settings(False)
   run_mint(ada, Settle, tx) && run_spend(ada, terms(2, 500_000), Complete, tx)
 }
 
 test complete_fails_below_target() fail {
-  let tx = settle_tx(terms(1, 250_000), from_asset(policy, lease_name, -1))
+  let tx = settle_tx(
+    terms(1, 250_000),
+    from_asset(policy, lease_name, -1),
+    treasury,
+  )
     |> with_settings(False)
   run_spend(ada, terms(1, 250_000), Complete, tx)
 }
@@ -525,7 +568,7 @@ test exit_succeeds_while_paused_without_settings() {
   let burn = from_asset(policy, lease_name, -1)
     |> add(policy, equity_name, -250_000)
   let tx = Transaction {
-    ..settle_tx(terms(1, 250_000), burn),
+    ..settle_tx(terms(1, 250_000), burn, resident),
     extra_signatories: [resident_vkh],
   }
   run_spend(ada, terms(1, 250_000), Exit, tx)
@@ -536,7 +579,7 @@ test exit_succeeds_with_no_equity() {
     ada,
     terms(0, 0),
     Exit,
-    settle_tx(terms(0, 0), from_asset(policy, lease_name, -1)),
+    settle_tx(terms(0, 0), from_asset(policy, lease_name, -1), resident),
   )
 }
 
@@ -545,7 +588,7 @@ test exit_fails_without_burning_equity() fail {
     ada,
     terms(1, 250_000),
     Exit,
-    settle_tx(terms(1, 250_000), from_asset(policy, lease_name, -1)),
+    settle_tx(terms(1, 250_000), from_asset(policy, lease_name, -1), resident),
   )
 }
 
@@ -553,7 +596,7 @@ test exit_fails_without_resident_signature() fail {
   let burn = from_asset(policy, lease_name, -1)
     |> add(policy, equity_name, -250_000)
   let tx = Transaction {
-    ..settle_tx(terms(1, 250_000), burn),
+    ..settle_tx(terms(1, 250_000), burn, resident),
     extra_signatories: [operator],
   }
   run_spend(ada, terms(1, 250_000), Exit, tx)
@@ -673,4 +716,131 @@ test pay_fails_draining_lovelace_tusdm() fail {
     Pay,
     Transaction { ..tx, outputs: [drained, rent, eq] },
   )
+}
+
+// --- Escrow destinations, held equity and prefunding (audit fixes) ---
+
+fn completed(to: Address) -> Transaction {
+  settle_tx(terms(2, 500_000), from_asset(policy, lease_name, -1), to)
+    |> with_settings(False)
+}
+
+fn exited(to: Address) -> Transaction {
+  let burn = from_asset(policy, lease_name, -1)
+    |> add(policy, equity_name, -250_000)
+  Transaction {
+    ..settle_tx(terms(1, 250_000), burn, to),
+    extra_signatories: [resident_vkh],
+  }
+}
+
+test complete_fails_escrow_to_resident() fail {
+  run_spend(ada, terms(2, 500_000), Complete, completed(resident))
+}
+
+test complete_fails_without_tag() fail {
+  let tx = completed(treasury)
+  expect [escrow] = tx.outputs
+  run_spend(
+    ada,
+    terms(2, 500_000),
+    Complete,
+    Transaction { ..tx, outputs: [Output { ..escrow, datum: NoDatum }] },
+  )
+}
+
+test complete_fails_short_escrow() fail {
+  let tx = completed(treasury)
+  expect [escrow] = tx.outputs
+  run_spend(
+    ada,
+    terms(2, 500_000),
+    Complete,
+    Transaction {
+      ..tx,
+      outputs: [Output { ..escrow, value: from_lovelace(2_499_999) }],
+    },
+  )
+}
+
+test complete_fails_when_paused() fail {
+  run_spend(
+    ada,
+    terms(2, 500_000),
+    Complete,
+    completed(treasury) |> with_settings(True),
+  )
+}
+
+test complete_fails_without_operator_signature() fail {
+  run_spend(
+    ada,
+    terms(2, 500_000),
+    Complete,
+    Transaction { ..completed(treasury), extra_signatories: [resident_vkh] },
+  )
+}
+
+test exit_fails_escrow_to_treasury() fail {
+  run_spend(ada, terms(1, 250_000), Exit, exited(treasury))
+}
+
+test exit_fails_without_tag() fail {
+  let tx = exited(resident)
+  expect [escrow] = tx.outputs
+  run_spend(
+    ada,
+    terms(1, 250_000),
+    Exit,
+    Transaction { ..tx, outputs: [Output { ..escrow, datum: NoDatum }] },
+  )
+}
+
+fn with_held_equity(tx: Transaction, held: Int) -> Transaction {
+  let wallet = Input {
+    output_reference: mock_output_reference(7),
+    output: key_output(
+      resident,
+      from_lovelace(2_000_000) |> add(policy, equity_name, held),
+    ),
+  }
+  Transaction { ..tx, inputs: [wallet, ..tx.inputs] }
+}
+
+test pay_succeeds_returning_held_equity() {
+  let tx = pay_tx(ada, terms(1, 250_000)) |> with_held_equity(250_000)
+  expect [cont, rent, eq] = tx.outputs
+  let all_back = Output {
+    ..eq,
+    value: eq.value |> add(policy, equity_name, 250_000),
+  }
+  run_spend(
+    ada,
+    terms(1, 250_000),
+    Pay,
+    Transaction { ..tx, outputs: [cont, rent, all_back] },
+  )
+}
+
+test pay_fails_new_equity_elsewhere_with_held_equity() fail {
+  // The resident output only carries the old tokens; the minted ones leave.
+  let tx = pay_tx(ada, terms(1, 250_000)) |> with_held_equity(250_000)
+  expect [cont, rent, eq] = tx.outputs
+  let elsewhere = Output { ..eq, address: treasury }
+  run_spend(
+    ada,
+    terms(1, 250_000),
+    Pay,
+    Transaction { ..tx, outputs: [cont, rent, eq, elsewhere] },
+  )
+}
+
+test open_fails_with_prefunded_tusdm() fail {
+  let tx = open_tx(terms(0, 0))
+  expect [out] = tx.outputs
+  let prefunded = Output {
+    ..out,
+    value: out.value |> add(tusdm_policy, "tUSDM", 1),
+  }
+  run_mint(tusdm, Open, Transaction { ..tx, outputs: [prefunded] })
 }

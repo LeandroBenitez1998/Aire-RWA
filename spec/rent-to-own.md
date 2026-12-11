@@ -88,7 +88,7 @@ and `rent = installment - e`. Require `e > 0` at open.
 
 | Redeemer | Must hold |
 |---|---|
-| `Open` | `seed` is spent; exactly `+1 lease` is minted and nothing else; that NFT goes to an output at this script's address holding only lovelace and the NFT, with an inline `LeaseDatum` where `paid == 0`, `equity == 0` and field ranges are valid; `resident` has a key payment credential; the resident key, `operator` and the treasury credential hash are 28 bytes; `resident` (its payment key) and `operator` both sign. |
+| `Open` | `seed` is spent; exactly `+1 lease` is minted and nothing else; that NFT goes to an output at this script's address holding only lovelace and the NFT (for a non-ADA lease, zero of the payment asset: no savings outside the equity counter), with an inline `LeaseDatum` where `paid == 0`, `equity == 0` and field ranges are valid; `resident` has a key payment credential; the resident key, `operator` and the treasury credential hash are 28 bytes; `resident` (its payment key) and `operator` both sign. |
 | `Settle` | An input from this script holding the `lease` NFT is spent. Amounts are checked by the `spend` handler. |
 
 #### `spend` redeemer: `Pay | Complete | Exit`
@@ -97,9 +97,9 @@ Common: the spent input holds the `lease` NFT and an inline `LeaseDatum`.
 
 | Redeemer | Paused? | Must hold |
 |---|---|---|
-| `Pay` | must be `False` | `equity < equity_target`; mint is exactly `+e equity`; exactly one continuing output at this address (same full address) whose value is only lovelace + the `lease` NFT + the payment asset, with payment asset ≥ input's + `e` (and, for non-ADA leases, lovelace ≥ input's, so a payer cannot drain the min-ADA deposit), and inline datum equal to the input datum except `paid + 1` and `equity + e`; an output whose address **equals** `treasury` carries ≥ `rent` of the payment asset **and an inline datum equal to the spent lease `OutputReference`** (anti double-satisfaction); an output whose address equals `resident` carries the `e` new equity tokens. |
-| `Complete` | must be `False` | `equity ≥ equity_target`; `resident` and `operator` sign; mint is exactly `-1 lease` (equity tokens stay with the resident as the ownership record). Escrow is free (by convention to `treasury`). |
-| `Exit` | ignored | `resident` signs; mint is exactly `-1 lease` and `-equity equity`. Escrow is free (by convention to the resident). |
+| `Pay` | must be `False` | `equity < equity_target`; mint is exactly `+e equity`; exactly one continuing output at this address (same full address) whose value is only lovelace + the `lease` NFT + the payment asset, with payment asset ≥ input's + `e` (and, for non-ADA leases, lovelace ≥ input's, so a payer cannot drain the min-ADA deposit), and inline datum equal to the input datum except `paid + 1` and `equity + e`; an output whose address **equals** `treasury` carries ≥ `rent` of the payment asset **and an inline datum equal to the spent lease `OutputReference`** (anti double-satisfaction); outputs at the `resident` address carry ≥ (equity tokens in all inputs) + `e`, so tokens the resident already held cannot stand in for the new ones. |
+| `Complete` | must be `False` | `equity ≥ equity_target`; `resident` and `operator` sign; mint is exactly `-1 lease` (equity tokens stay with the resident as the ownership record); an output at `treasury` carries ≥ the escrow's payment asset, tagged with the lease out-ref. |
+| `Exit` | ignored | `resident` signs; mint is exactly `-1 lease` and `-equity equity`; an output at `resident` carries ≥ the escrow's payment asset, tagged with the lease out-ref. |
 
 Pause is read from the reference input holding the Settings NFT
 (`protocol_settings.read`), as in the gift-card example. `Exit` does not
@@ -129,7 +129,7 @@ require that reference input.
 | Inputs | Lease UTxO (`Complete`). |
 | Reference inputs | Settings UTxO. |
 | Mint | `-1 lease`, redeemer `Settle`. |
-| Outputs | Escrow to treasury. |
+| Outputs | Escrow to treasury (datum = lease out-ref). |
 | Signers | resident, operator. |
 
 ### Exit
@@ -137,7 +137,7 @@ require that reference input.
 |---|---|
 | Inputs | Lease UTxO (`Exit`), resident UTxO holding all `equity` tokens. |
 | Mint | `-1 lease`, `-equity equity`, redeemer `Settle`. |
-| Outputs | Escrow to resident. |
+| Outputs | Escrow to resident (datum = lease out-ref). |
 | Signers | resident. |
 
 ## Invariants
@@ -150,10 +150,11 @@ require that reference input.
    tokens. `paid` grows by one.
 4. **Immutable terms.** `resident`, `operator`, `treasury`, `installment`,
    `equity_bps`, `equity_target` never change after `Open`.
-5. **Savings are never trapped.** `Exit` is allowed even when paused and needs
-   only the resident's signature.
-6. **No double satisfaction.** Each treasury payment is tagged with the
-   lease's out-ref; each lease has its own script, so leases cannot share
+5. **Savings are never trapped.** `Exit` is allowed even when paused, needs
+   only the resident's signature, and must send the escrow's payment asset to
+   the resident's address. `Complete` must send it to the treasury.
+6. **No double satisfaction.** Each treasury payment and each escrow release
+   is tagged with the lease's out-ref; each lease has its own script, so leases cannot share
    continuing outputs or tokens.
 7. **No token dust.** The lease output holds only lovelace, the `lease` NFT
    and the payment asset.
