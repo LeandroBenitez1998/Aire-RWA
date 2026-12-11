@@ -46,33 +46,24 @@ Balances after the run: the resident spent 20 tUSDM, the treasury received
 | 2 | Resident pays installment 1 | [a05dd250…19a3](https://preprod.cardanoscan.io/transaction/a05dd25021b9c5d3ea09c289fa19b66544493ec6c7a9538b912eded4686b19a3) |
 | 3 | Exit: equity burned, 2.5 tUSDM escrow back to the resident, tagged | [1aefc9b2…f16f](https://preprod.cardanoscan.io/transaction/1aefc9b29600f6a34e2ad392bc04793e41dba9b85913a8fd25c43e292dd3f16f) |
 
-## Previous validator: pause scenario, single wallet
+### Lease C: pause blocks payment, exit still works
 
-Run before commit `1788ee6`, so its script hash differs from the current
-validator. One wallet played operator, resident and treasury. Kept as evidence
-of the pause behaviour, which the destination fix did not change.
-
-Terms: installment 10 tUSDM, 25% to equity, equity target 50 tUSDM.
-
-- Lease id (seed): `e748e258f998307f78b7e0cec13fa82473f8677c2b9d3819480ab42775c10c62#0`
-- Escrow script address: `addr_test1wrf0gwn8qdt7ywyl5h3x8y94rs2afslmfjg4svumpep4q0c85cypn`
+- Seed: `765e45e79d8a76d60c24d9e2803828dee5aecdc1b24b0f30bb681340bdcf6c66#1`
+- Policy ID: `b9794773faaa1cc4416c77476e9e272d5eb87755fcc01843073342a7`
+- Escrow script address: `addr_test1wzuhj3mnl24pe3zpd3m5wm57yuk4awrh2h7vqxzrque59fc9ddd4x`
 
 | # | Step | Result | Transaction |
 |---|------|--------|-------------|
-| 1 | Launch Settings (`pause_protocol = false`) | ok | [b47edc08…bc37](https://preprod.cardanoscan.io/transaction/b47edc08e0986a21c37c305878b2512ba5e0a9ee47c97b279397026719d4bc37) |
-| 2 | Open lease (mint thread NFT, lock datum) | ok | [06e7d77f…1bbc](https://preprod.cardanoscan.io/transaction/06e7d77f2643e28862280ab5274546d6c4ed54a211ac1c87a64436e50b201bbc) |
-| 3 | Pay installment 1 (7.5 tUSDM rent, 2.5 tUSDM to escrow, 2.5 M equity tokens) | ok | [dc4a5d99…3dd7](https://preprod.cardanoscan.io/transaction/dc4a5d993e6d9d133065ea7e2a7ad2be1c49cd840b25236334d271d010293dd7) |
-| 4 | Pay installment 2 → paid 2, equity 5 / 50 tUSDM | ok | [68010c93…3312](https://preprod.cardanoscan.io/transaction/68010c932f672dbcb5bbbb7fe11d96efeee4ca06fe754ada9d9a54d633fa3312) |
-| 5 | Propose pause | ok | [62ac64e5…948d](https://preprod.cardanoscan.io/transaction/62ac64e5d3dddded5f655c48d9eff498c4b232414d435a37fbacbe094006948d) |
-| 6 | Apply pause (`pause_protocol = true`) | ok | [9b9c0a4d…8818](https://preprod.cardanoscan.io/transaction/9b9c0a4d15a54df808567c60590b4575118ed0669d79742ed63dcb9fd1be8818) |
-| 7 | Pay installment 3 while paused | **rejected** by the lease validator (`Spend[0] failed`), never submitted | — |
-| 8 | Resident exits while paused: escrow back, equity tokens burned | ok | [c4b82d2b…4052](https://preprod.cardanoscan.io/transaction/c4b82d2ba6bbd5f0a651a35f43ac3422d596460cb597e2f486a4e690aeb94052) |
-| 9 | Propose unpause | ok | [e19fb5a5…c225](https://preprod.cardanoscan.io/transaction/e19fb5a51148ea9f2f7523be1dcb38aefcd7648c8176ff72cfbd3e3aad96c225) |
-| 10 | Apply unpause (`pause_protocol = false`) | ok | [8596a259…53b3](https://preprod.cardanoscan.io/transaction/8596a259a66e6b11fd9a1e4241d152030c0bcaa3e3576e44e775aa8c73db53b3) |
+| 1 | Open | ok | [aa1c8cf1…6003](https://preprod.cardanoscan.io/transaction/aa1c8cf1383152dba25b50244423be35266977960058b126e42937003f7e6003) |
+| 2 | Resident pays installment 1 | ok | [24a4ecca…03ec](https://preprod.cardanoscan.io/transaction/24a4ecca2a15c968b092c9e7ae72f8853d4c6095388ab7693b6add56fcb503ec) |
+| 3 | Propose pause | ok | [7af9c310…14f9](https://preprod.cardanoscan.io/transaction/7af9c3107531bb0e5b3c3969501360efa02bd01492990b669de6339e3eff14f9) |
+| 4 | Apply pause (`pause_protocol = true`) | ok | [cc248d4a…e4b9](https://preprod.cardanoscan.io/transaction/cc248d4a9df91402302fe104705b409b8d4af226572c3dd7cc9cd8dcb3b6e4b9) |
+| 5 | Resident pays installment 2 while paused | **rejected** by the lease validator (`Spend[0] failed`), never submitted; the lease stays at 1 payment | — |
+| 6 | Resident exits while paused: equity burned, 2.5 tUSDM escrow back to the resident, tagged | ok | [bf311e25…554c](https://preprod.cardanoscan.io/transaction/bf311e2524ab0acec4b0a5af13437c8a82a176e976f005a05bd845fd7809554c) |
+| 7 | Propose unpause | ok | [94abdc69…0f8d](https://preprod.cardanoscan.io/transaction/94abdc691fbc93730846a65ca427060b90bbb3fbf530566305a5df29affc0f8d) |
+| 8 | Apply unpause (`pause_protocol = false`) | ok | [eff8c9b6…2397](https://preprod.cardanoscan.io/transaction/eff8c9b64807458da841792fc9e89e140aa47fda3f4fcdea6b60da9be4bb2397) |
 
-What this shows: payments in a stablecoin, rent and equity split enforced on
-chain, an operator pause that blocks payments, and a resident whose savings are
-never trapped by that pause.
-
-Reproduce with the commands in the README's "Rent-to-own lease" section
-(`PAY_ASSET` defaults to tUSDM off a local devnet).
+What the three leases show: payments in a stablecoin with the rent and equity
+split enforced on chain, escrow releases that can only go to the treasury
+(Complete) or the resident (Exit), and an operator pause that blocks payments
+but never traps the resident's savings.

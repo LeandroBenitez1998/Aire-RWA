@@ -39,7 +39,8 @@ below is new work:**
 ## Preprod deployment
 
 Run on 2026-12-11 against the current validator, with operator, resident and
-treasury in three different wallets. Full table with every transaction:
+treasury in three different wallets. A third lease shows the pause: a payment
+is rejected while paused and the resident still exits with their savings. Full table with every transaction:
 [`docs/preprod.md`](docs/preprod.md).
 
 | | Lease A (open → pay → pay → complete) | Lease B (open → pay → exit) |
