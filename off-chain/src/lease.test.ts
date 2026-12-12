@@ -8,6 +8,7 @@ import {
   ADA,
   completeParts,
   decodeLeaseDatum,
+  defaultParts,
   exitParts,
   payParts,
   encodeLeaseDatum,
@@ -44,12 +45,15 @@ const DATUM: LeaseDatum = {
   equityTarget: 500_000n,
   paid: 3n,
   equity: 750_000n,
+  period: 2_592_000_000n,
+  due: 1_800_000_000_000n,
 };
 
 const TERMS = {
   installment: 1_000_000n,
   equityBps: 2500n,
   equityTarget: 500_000n,
+  period: 2_592_000_000n,
   residentAddress: RESIDENT,
   operatorAddress: OPERATOR,
   treasuryAddress: TREASURY,
@@ -107,6 +111,7 @@ describe("lease datum", () => {
     expect(() => validateTerms({ ...TERMS, equityBps: 10000n })).toThrow(/equityBps/);
     expect(() => validateTerms({ ...TERMS, equityBps: 0n })).toThrow(/equityBps/);
     expect(() => validateTerms({ ...TERMS, equityTarget: 0n })).toThrow(/equityTarget/);
+    expect(() => validateTerms({ ...TERMS, period: 0n })).toThrow(/period/);
     // 1 unit at 25% rounds the equity share down to zero.
     expect(() => validateTerms({ ...TERMS, installment: 1n })).toThrow(/equity share/);
   });
@@ -231,6 +236,12 @@ describe.runIf(bundled)("lease transaction parts", () => {
     expect(qty(lease, TUSDM)).toBe(250_000n);
   });
 
+  it("pay advances due by one period and keeps the other terms", () => {
+    const lease = out(payParts(leaseState(ADA, OPEN), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE), "lease");
+    const next = decodeLeaseDatum(lease.output.plutus_data!.value.hex, 0);
+    expect(next).toEqual({ ...OPEN, paid: 1n, equity: 250_000n, due: OPEN.due + OPEN.period });
+  });
+
   it("pay adds e lovelace to an ADA escrow", () => {
     const parts = payParts(leaseState(ADA, OPEN), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE);
     expect(qty(out(parts, "lease"), "lovelace")).toBe(2_250_000n);
@@ -324,5 +335,32 @@ describe("requireSigner", () => {
     expect(() => requireSigner(RESIDENT, [TREASURY], "resident")).toThrow(
       "resident must sign, but no signing wallet holds the payment key of",
     );
+  });
+});
+
+describe.runIf(bundled)("lease default parts", () => {
+  it("default rejects before the installment is overdue", () => {
+    expect(() => defaultParts(leaseState(ADA, DATUM), Number(DATUM.due))).toThrow(/not overdue yet/);
+  });
+
+  it("default burns the lease NFT, starts after due and needs the operator", () => {
+    const parts = (defaultParts(leaseState(ADA, DATUM), Number(DATUM.due) + 60_000) as unknown[]).flat(3) as Array<
+      Record<string, unknown>
+    >;
+    const validity = parts.find((p) => p.kind === "validity");
+    expect(validity?.from).toBeGreaterThan(Number(DATUM.due));
+    const guard = parts.find((p) => p.kind === "guard") as { witness?: unknown } | undefined;
+    expect(JSON.stringify(guard)).toContain(DATUM.operator);
+    expect(JSON.stringify(guard)).not.toContain("a".repeat(56));
+    const mint = parts.find((p) => p.kind === "mint");
+    expect(JSON.stringify(mint, (_k, v) => (typeof v === "bigint" ? v.toString() : v))).toContain('"-1"');
+  });
+
+  it("default returns the full escrow to the resident address with the out-ref tag", () => {
+    const escrow = out(defaultParts(leaseState(TUSDM_PREPROD, DATUM), Number(DATUM.due) + 60_000), "escrow");
+    expect(escrow.output.address).toBe(RESIDENT);
+    expect(qty(escrow, TUSDM)).toBe(750_000n);
+    expect(qty(escrow, "lovelace")).toBe(2_000_000n);
+    expect(escrow.output.plutus_data?.value.hex).toBe(serializeData({ alternative: 0, fields: ["1".repeat(64), 0] }, "Mesh"));
   });
 });

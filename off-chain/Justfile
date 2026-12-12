@@ -59,9 +59,10 @@ redeem txhash: _install
 # Rent-to-own lease. Amounts are base units of PAY_ASSET (ada | tusdm; default
 # ada on a devnet, tusdm elsewhere). MNEMONIC is the operator; open, complete
 # and exit also need the resident to sign (RESIDENT_MNEMONIC, or pass the
-# operator's own address as the resident). Prints the seed that names the lease.
-lease-open resident treasury installment bps target: _install
-    npx tsx src/cli.ts lease-open {{resident}} {{treasury}} {{installment}} {{bps}} {{target}}
+# operator's own address as the resident). period-ms is the time between
+# installments (default 30 days). Prints the seed that names the lease.
+lease-open resident treasury installment bps target period="": _install
+    npx tsx src/cli.ts lease-open {{resident}} {{treasury}} {{installment}} {{bps}} {{target}} {{period}}
 
 # Pay one installment: rent to the treasury, equity share into escrow. Fails while paused.
 lease-pay seed: _install
@@ -74,6 +75,10 @@ lease-complete seed: _install
 # Resident leaves early: burns the equity tokens and takes the escrow back. Works while paused.
 lease-exit seed: _install
     npx tsx src/cli.ts lease-exit {{seed}}
+
+# Operator closes an overdue lease: escrow back to the resident. Works while paused.
+lease-default seed: _install
+    npx tsx src/cli.ts lease-default {{seed}}
 
 # Show paid installments, equity and target of the lease <seed> (txhash#index).
 lease-status seed: _install
