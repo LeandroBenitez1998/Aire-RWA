@@ -130,7 +130,13 @@ export function PropertiesPanel() {
         loop
         className="overflow-hidden rounded-2xl"
         style={
-          { "--gallery-preview-height": "min(78svh, 760px)" } as CSSProperties
+          {
+            "--gallery-preview-height": "min(78svh, 760px)",
+            // Aire brand blues instead of the component's dark teal; it reads these vars.
+            "--lghelix-deck-air": "#2f6aa8",
+            "--lghelix-deck-dark": "#0b2547",
+            "--lghelix-surface": "#123a6b",
+          } as CSSProperties
         }
       />
       {/* Outside the carousel: an open deck unmounts when its tour hands off. Escape and the backdrop close it. */}
