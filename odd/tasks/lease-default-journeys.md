@@ -10,9 +10,9 @@ Branch: feat/lease-default-journeys (from chore/vercel-deploy-web). Delivery: as
 
 ## Tasks
 - T1 S3 inline — lease.ak Default + period/due + tests + spec + blueprint. Status: done (80 checks green).
-- T2 S3 inline — off-chain datum, defaultParts, CLI lease-default, vitest.
-- T3 S1-S3 inline — preprod runs, docs/preprod.md.
-- T4 S1-S4 inline — web Recorridos, completed pilot state, copy fixes, e2e.
+- T2 S3 inline — off-chain datum, defaultParts, CLI lease-default, vitest. Status: done (734f70b, 51 tests).
+- T3 S1-S3 inline — preprod runs, docs/preprod.md. Status: done.
+- T4 S1-S4 inline — web Recorridos, completed pilot state, copy fixes, e2e. Status: done (e2e 8/8, unit 23).
 
 ## Log
 - L1 (2026-12-12) "Quiero hacer el flujo final del inversor desde que invierte hasta que retira. Depsues quiero otro casod e uso, donde el inquilino vaya comrpanod las partes y el alquiler en si y el eit y la entrega de su llave y la finalizacion del contrato. Otro caso donde el comprador sale porque dejo de pagar . o esta ya esta hecho?"

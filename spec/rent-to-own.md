@@ -187,6 +187,9 @@ require that reference input; neither does `Default`.
   eviction and the property handover happen off-chain.
 - Equity tokens survive `Complete` and `Default` as the record of what was
   paid; only `Exit` burns them.
+- For a token-paid lease, `Default` binds only the payment asset to the
+  resident; the operator builds the transaction, so the escrow's min-ADA
+  deposit is not bound (the off-chain builder returns it to the resident).
 - `Exit` stays available after the target is reached, so the resident may
   withdraw instead of completing. Deliberate: savings are never trapped.
 - Small installments can leave the rent below min-UTxO; the off-chain builder

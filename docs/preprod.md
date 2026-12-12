@@ -90,3 +90,46 @@ Resident is the same wallet as above.
 
 After step 6 `fund-status` reads 21.35 tUSDM against 20 shares: value per
 share 1.0675 (+6.75%), with both rent UTxOs waiting to be harvested.
+
+## Three journeys with the Default validator (2026-12-12)
+
+Validator with `period`, `due` and `Default` (commit `bee5928`). Every lease
+pays rent into the same fund as above (treasury = fund address). The
+operator pays installments in this run.
+
+| Lease | Seed | Terms |
+|---|---|---|
+| Pilot 1 (ongoing) | `aed89c7fe9d6545de8a2a912b1103e2683d3e48e514e6b4e4f72c966655fac0e#3` | 1 tUSDM, 25% equity, target 6 tUSDM, 30-day period |
+| Pilot 2 (to the keys) | `b5cdb7c154236e6bab7480fdd44141ffce63a016a13a766c3583550cf91da6ea#1` | 0.8 tUSDM, 25% equity, target 0.4 tUSDM, 30-day period |
+| Lease D (default) | `701b3f0c204d3b7afe12b195ef2ba5a3c9f63fce17dbb03e67071f81a26e7199#1` | 0.8 tUSDM, 25% equity, target 4 tUSDM, 10-minute period |
+
+### Tenant to the keys (pilot 2)
+
+| # | Step | Transaction |
+|---|------|-------------|
+| 1 | Open | [701b3f0c…7199](https://preprod.cardanoscan.io/transaction/701b3f0c204d3b7afe12b195ef2ba5a3c9f63fce17dbb03e67071f81a26e7199) |
+| 2 | Installment 1: 0.6 rent to the fund, 0.2 to escrow | [2b76dbf0…2133](https://preprod.cardanoscan.io/transaction/2b76dbf0e9f6c57d5ef349579e699d35e8d3ad4f018baad062ddd617c2cc2133) |
+| 3 | Installment 2: equity 0.4 / 0.4 | [722a2aa0…1d94](https://preprod.cardanoscan.io/transaction/722a2aa00ac53bfc20a45bf9dd0478a9adf8a7ff8b2cd52e2b616f6638461d94) |
+| 4 | Complete: 0.4 escrow to the fund, lease closed (keys and deed off-chain) | [097f0a8c…0a37](https://preprod.cardanoscan.io/transaction/097f0a8cff182b98a2cff857a2663f880dd7fc01c1e870ce52f82a80f5d90a37) |
+
+Pilot 1 opened in [b5cdb7c1…a6ea](https://preprod.cardanoscan.io/transaction/b5cdb7c154236e6bab7480fdd44141ffce63a016a13a766c3583550cf91da6ea)
+and paid one installment in [4e1771e1…d93a](https://preprod.cardanoscan.io/transaction/4e1771e185d4ca994c0243987f82ed0d23814b3ab40ea47cd00e85c2e0a6d93a).
+
+### Investor in and out
+
+| # | Step | Transaction |
+|---|------|-------------|
+| 1 | `fund-status`: 24.3 tUSDM against 20 shares, value per share 1.215 (7 rent UTxOs waiting) | — |
+| 2 | Deposit 5 tUSDM (harvests the 7 rent UTxOs): 4.115226 new shares at 1.215 | [2ab6cb17…1cf8](https://preprod.cardanoscan.io/transaction/2ab6cb1753bc10815dfa16eec8e789288f74183713cae9116f658eb8604b1cf8) |
+| 3 | Withdraw 10 shares: 12.15 tUSDM back to the investor | [3962b9cd…9e14](https://preprod.cardanoscan.io/transaction/3962b9cdbf6dfa8138c2581cba4020c14e23f099a8c74c5fe23ce97d1c1d9e14) |
+
+After step 3: 17.15 tUSDM against 14.115226 shares, value per share 1.215.
+
+### Tenant stops paying (lease D)
+
+| # | Step | Result | Transaction |
+|---|------|--------|-------------|
+| 1 | Open (due = open + 10 min) | ok | [be0d0960…3ad7](https://preprod.cardanoscan.io/transaction/be0d09604754729affba5f230b4a98f0607a03c5bf0d5e7ebd97f7b47ef73ad7) |
+| 2 | Installment 1: due moves to 09:24:23 UTC | ok | [60754efb…2acc](https://preprod.cardanoscan.io/transaction/60754efb196d7c74719097c791b7592153975320e7c8f79d8d15f59a085d2acc) |
+| 3 | `lease-default` at 09:09 UTC, before due | **refused** by the builder ("Installment not overdue yet"), never submitted | — |
+| 4 | `lease-default` after due: operator signs, NFT burned, 0.2 tUSDM escrow back to the resident (tagged) | ok | [3cb2b348…0bfb](https://preprod.cardanoscan.io/transaction/3cb2b348f6bcdf9c64de9ac740be4beb1e79882d80e3ce1b6be330b19adf0bfb) |
