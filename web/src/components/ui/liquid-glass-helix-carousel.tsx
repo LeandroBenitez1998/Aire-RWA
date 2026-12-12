@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect, @next/next/no-img-element -- third-party component kept verbatim */
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 
 export type DeckPhoto = {
   src: string;
@@ -14,6 +14,8 @@ export type DeckPhoto = {
 export type GalleryDeck = {
   label: string;
   images: readonly DeckPhoto[];
+  /** Aire: optional panel shown over the open deck (e.g. the property's contract data). */
+  details?: ReactNode;
 };
 
 export type LiquidGlassHelixCarouselProps = {
@@ -134,6 +136,7 @@ export function LiquidGlassHelixCarousel({
           <button className="lghelix-deck-back" type="button" onClick={() => close(false)}>
             <span aria-hidden="true">←</span> Back to decks
           </button>
+          {deck.details && <aside className="lghelix-deck-details">{deck.details}</aside>}
         </div>}
     <div ref={table} className="lghelix-deck-scroll" aria-hidden={deck ? true : undefined}>
         <div className="lghelix-deck-table">
@@ -1003,6 +1006,13 @@ const deckStyles = `
 }
 .lghelix-deck-view > .lghelix-gallery { height: 100%; }
 .lghelix-deck-view > section:focus { outline: none; }
+.lghelix-deck-details {
+  position: absolute; z-index: 2;
+  top: calc(clamp(12px, 3.4cqw, 42px) + 56px); right: clamp(12px, 3.4cqw, 42px);
+  width: min(340px, calc(100% - 24px)); max-height: calc(100% - 200px); overflow: auto;
+  padding: 16px 18px; border: 1px solid #ebf5ff3d; border-radius: 18px;
+  color: #f4f8fb; background: #0d1218a8; backdrop-filter: blur(14px) saturate(1.3);
+}
 .lghelix-deck-back {
   position: absolute;
   z-index: 2;

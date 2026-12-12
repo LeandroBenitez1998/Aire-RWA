@@ -40,13 +40,14 @@ describe("investor fund", { tags: ["demo", "fund"] }, () => {
 });
 
 describe("pilot properties", { tags: ["demo"] }, () => {
-  test("the investor lands on the two pilots with their example photos", async ({ app, screen }) => {
+  test("the investor opens a pilot and sees its contract inside the gallery", async ({ app, screen }) => {
     await app.open("/demo?rol=inversor");
     await expect(screen.getByRole("heading", "Propiedades", { level: 1 })).toBeVisible();
-    await expect(screen.getByRole("heading", "Piloto 1", { level: 2 })).toBeVisible();
-    await expect(screen.getByRole("heading", "Piloto 2", { level: 2 })).toBeVisible();
-    await expect(screen.getByText("Foto de ejemplo")).toHaveCount(2);
-    await expect(screen.getByText("Cuotas pagadas")).toHaveCount(2, { timeout: 30_000 });
+    await expect(screen.getByRole("button", /Open Piloto 2/)).toBeVisible();
+    await screen.getByRole("button", /Open Piloto 1/).tap();
+    await expect(screen.getByRole("link", /addr_test1wp3n/)).toBeVisible({ timeout: 30_000 });
+    await screen.getByRole("button", "Ver fotos completas").tap();
+    await expect(screen.getByRole("dialog", "Fotos de Piloto 1")).toBeVisible();
   });
 });
 

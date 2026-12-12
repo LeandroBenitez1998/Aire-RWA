@@ -1,95 +1,175 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties } from "react";
-import { formatTusdm, friendlyError, scanUrl, shortAddress } from "@/lib/format";
-import { readLease, type LeaseView } from "@/lib/lease-client";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { LiquidGlassHelixCarousel } from "@/components/ui/liquid-glass-helix-carousel";
+import {
+  formatTusdm,
+  friendlyError,
+  scanUrl,
+  shortAddress,
+} from "@/lib/format";
+import { readLease, type LeaseView } from "@/lib/lease-client";
 import { PILOTS, type Pilot } from "@/lib/pilots";
 
 const usd = (n: number) => `USD ${n.toLocaleString("es-AR")}`;
 
-function PilotCard({ pilot }: { pilot: Pilot }) {
-  // undefined = loading, null = lease ended or not found.
-  const [view, setView] = useState<LeaseView | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
+// undefined = loading, null = lease ended, string = read error.
+type LeaseRead = LeaseView | null | undefined | string;
 
-  useEffect(() => {
-    readLease(undefined, pilot.seed).then(setView, (err) => setError(friendlyError(err)));
-  }, [pilot.seed]);
-
+function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <article className="overflow-hidden rounded-2xl border">
-      <div className="relative">
-        {/* eslint-disable-next-line @next/next/no-img-element -- static placeholder, swapped later */}
-        <img src={pilot.photos[0].src} alt={pilot.photos[0].alt} className="aspect-[8/5] w-full object-cover" />
-        <span className="absolute left-3 top-3 rounded-full bg-background/90 px-2 py-0.5 text-xs">Foto de ejemplo</span>
-      </div>
-      <div className="p-6">
-        <h2 className="font-medium">{pilot.name}</h2>
-        <p className="text-sm text-muted-foreground">
-          {pilot.zone} · {pilot.description}
-        </p>
-        <dl className="mt-5 space-y-3 text-sm">
-          <div className="flex justify-between">
-            <dt className="text-muted-foreground">Precio de referencia</dt>
-            <dd>{usd(pilot.priceUsd)}</dd>
-          </div>
-          {view && (
-            <>
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">Cuota en testnet</dt>
-                <dd>{formatTusdm(view.installment)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">Cuotas pagadas</dt>
-                <dd>{view.paid.toString()}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">Alquiler cobrado por el fondo</dt>
-                <dd>{formatTusdm(view.rentTotal)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">Ahorro del inquilino</dt>
-                <dd>
-                  {formatTusdm(view.equity)} de {formatTusdm(view.target)}
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">Contrato</dt>
-                <dd>
-                  <a className="font-mono underline" href={scanUrl("address", view.escrowAddress)} target="_blank" rel="noreferrer">
-                    {shortAddress(view.escrowAddress)}
-                  </a>
-                </dd>
-              </div>
-            </>
-          )}
-        </dl>
-        {view === undefined && error === null && <p className="mt-4 text-sm text-muted-foreground">Leyendo el contrato en preprod…</p>}
-        {view === null && <p className="mt-4 text-sm text-muted-foreground">Este contrato ya terminó.</p>}
-        {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
-      </div>
-    </article>
+    <div className="flex justify-between gap-4">
+      <dt className="text-white/60">{label}</dt>
+      <dd className="text-right">{children}</dd>
+    </div>
+  );
+}
+
+function PilotDetails({
+  pilot,
+  lease,
+  onPhotos,
+}: {
+  pilot: Pilot;
+  lease: LeaseRead;
+  onPhotos: () => void;
+}) {
+  return (
+    <div className="text-sm">
+      <p className="text-white/70">{pilot.description}</p>
+      <dl className="mt-3 space-y-2">
+        <Row label="Precio de referencia">{usd(pilot.priceUsd)}</Row>
+        {typeof lease === "object" && lease !== null && (
+          <>
+            <Row label="Cuota en testnet">{formatTusdm(lease.installment)}</Row>
+            <Row label="Cuotas pagadas">{lease.paid.toString()}</Row>
+            <Row label="Alquiler al fondo">{formatTusdm(lease.rentTotal)}</Row>
+            <Row label="Ahorro del inquilino">
+              {formatTusdm(lease.equity)} de {formatTusdm(lease.target)}
+            </Row>
+            <Row label="Contrato">
+              <a
+                className="font-mono underline"
+                href={scanUrl("address", lease.escrowAddress)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {shortAddress(lease.escrowAddress)}
+              </a>
+            </Row>
+          </>
+        )}
+      </dl>
+      {lease === undefined && (
+        <p className="mt-3 text-white/60">Leyendo el contrato en preprod…</p>
+      )}
+      {lease === null && (
+        <p className="mt-3 text-white/60">Este contrato ya terminó.</p>
+      )}
+      {typeof lease === "string" && (
+        <p className="mt-3 text-red-300">{lease}</p>
+      )}
+      <button
+        type="button"
+        className="mt-4 w-full rounded-full border border-white/30 px-3 py-1.5 text-xs hover:bg-white/10"
+        onClick={onPhotos}
+      >
+        Ver fotos completas
+      </button>
+    </div>
   );
 }
 
 export function PropertiesPanel() {
+  const [leases, setLeases] = useState<Record<string, LeaseRead>>({});
+  const [shown, setShown] = useState<Pilot | null>(null);
+  const photos = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (shown && !photos.current?.open) photos.current?.showModal();
+  }, [shown]);
+
+  useEffect(() => {
+    for (const pilot of PILOTS) {
+      readLease(undefined, pilot.seed).then(
+        (view) => setLeases((prev) => ({ ...prev, [pilot.id]: view })),
+        (err) =>
+          setLeases((prev) => ({ ...prev, [pilot.id]: friendlyError(err) })),
+      );
+    }
+  }, []);
+
   return (
     <div className="space-y-4">
       <LiquidGlassHelixCarousel
-        galleries={PILOTS.map((p) => ({ label: `${p.name} · ${p.zone}`, images: p.photos }))}
-        title="Fotos de los pilotos"
+        galleries={PILOTS.map((p) => ({
+          label: `${p.name} · ${p.zone}`,
+          images: p.photos,
+          details: (
+            <PilotDetails
+              pilot={p}
+              lease={leases[p.id]}
+              onPhotos={() => setShown(p)}
+            />
+          ),
+        }))}
+        title="Propiedades piloto"
         className="overflow-hidden rounded-2xl"
-        style={{ "--gallery-preview-height": "420px" } as CSSProperties}
+        style={
+          { "--gallery-preview-height": "min(78svh, 760px)" } as CSSProperties
+        }
       />
-      <div className="grid gap-6 lg:grid-cols-2">
-        {PILOTS.map((p) => (
-          <PilotCard key={p.id} pilot={p} />
-        ))}
-      </div>
+      {/* Outside the carousel: an open deck unmounts when its tour hands off. Escape and the backdrop close it. */}
+      <dialog
+        ref={photos}
+        aria-label={shown ? `Fotos de ${shown.name}` : undefined}
+        onClose={() => setShown(null)}
+        className="m-auto max-h-[92svh] w-[min(960px,94vw)] rounded-2xl bg-neutral-950 p-0 text-white backdrop:bg-black/80"
+        onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
+      >
+        {shown && (
+          <>
+            <div className="sticky top-0 flex items-center justify-between bg-neutral-950/90 px-5 py-3 backdrop-blur">
+              <p className="font-medium">
+                {shown.name} · {shown.zone}
+              </p>
+              <button
+                type="button"
+                className="text-sm underline"
+                onClick={() => photos.current?.close()}
+              >
+                Cerrar
+              </button>
+            </div>
+            <div className="space-y-4 px-5 pb-5">
+              {shown.photos.map((photo) => (
+                <figure key={photo.src}>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- local static photo shown at natural size */}
+                  <img
+                    src={photo.src}
+                    alt={photo.alt}
+                    className="mx-auto max-h-[80svh] w-auto rounded-xl object-contain"
+                    loading="lazy"
+                  />
+                  <figcaption className="mt-2 text-center text-sm text-white/70">
+                    {photo.title}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          </>
+        )}
+      </dialog>
       <p className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
-        Fotos y precios de ejemplo. Los contratos son reales en Cardano preprod y pagan el alquiler al Fondo Aire; en testnet
-        los montos están escalados.
+        Abrí una propiedad para ver sus fotos y su contrato. Fotos y precios
+        ilustrativos; los contratos son reales en Cardano preprod y pagan el
+        alquiler al Fondo Aire, con montos escalados en testnet.
       </p>
     </div>
   );
