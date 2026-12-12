@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fundYield, installmentsLeft, installmentsLeftText, parseRole, sharePrice, splitPercent, timelineEntries } from "./demo-model.ts";
+import { fundYield, installmentsLeft, installmentsLeftText, parseRole, sharePrice, splitPercent, timelineEntries, fundTimelineEntries } from "./demo-model.ts";
 
 test("installmentsLeft counts the remaining installments", () => {
   assert.equal(installmentsLeft({ equity: 0n, target: 50_000_000n, share: 2_500_000n }), 20);
@@ -67,4 +67,16 @@ test("fundYield: an empty fund has no yield", () => {
 test("sharePrice: assets per share, 1 before the first deposit", () => {
   assert.equal(sharePrice(40_400_000n, 40_000_000n), 1.01);
   assert.equal(sharePrice(0n, 0n), 1);
+});
+
+test("fund timeline: open first, then your investments, rent and other investor moves", () => {
+  assert.deepEqual(
+    fundTimelineEntries(["open", "rent", "mine", "other"], new Set(["rent"]), new Set(["mine"])),
+    [
+      { label: "Fondo abierto", txHash: "open" },
+      { label: "Alquiler cobrado", txHash: "rent" },
+      { label: "Tu inversión", txHash: "mine" },
+      { label: "Inversión o retiro", txHash: "other" },
+    ],
+  );
 });

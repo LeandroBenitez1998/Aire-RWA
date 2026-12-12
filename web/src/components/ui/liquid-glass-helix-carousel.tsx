@@ -16,6 +16,8 @@ export type GalleryDeck = {
   images: readonly DeckPhoto[];
   /** Aire: optional panel shown over the open deck (e.g. the property's contract data). */
   details?: ReactNode;
+  /** Aire: optional full-size layer over the open deck (e.g. the invest flow). */
+  overlay?: ReactNode;
 };
 
 export type LiquidGlassHelixCarouselProps = {
@@ -139,6 +141,7 @@ export function LiquidGlassHelixCarousel({
             <span aria-hidden="true">←</span> Back to decks
           </button>
           {deck.details && <aside className="lghelix-deck-details">{deck.details}</aside>}
+          {deck.overlay}
         </div>}
     <div ref={table} className="lghelix-deck-scroll" aria-hidden={deck ? true : undefined}>
         <div className="lghelix-deck-table">

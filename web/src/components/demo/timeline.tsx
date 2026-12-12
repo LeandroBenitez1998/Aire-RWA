@@ -2,10 +2,18 @@ import { scanUrl } from "@/lib/format";
 import type { TimelineEntry } from "@/lib/demo-model";
 
 // Every step of the lease is a real transaction anyone can open on Cardanoscan.
-export function Timeline({ entries, error }: { entries: TimelineEntry[] | null; error: string | null }) {
+export function Timeline({
+  entries,
+  error,
+  title = "Línea de tiempo on-chain",
+}: {
+  entries: TimelineEntry[] | null;
+  error: string | null;
+  title?: string;
+}) {
   return (
     <section className="mt-6 rounded-2xl border p-6">
-      <h2 className="font-medium">Línea de tiempo on-chain</h2>
+      <h2 className="font-medium">{title}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Cada paso es una transacción en Cardano preprod. Abrila y verificala.
       </p>

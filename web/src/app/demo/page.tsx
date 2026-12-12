@@ -2,12 +2,12 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Activity, Building2, FileSignature, FileText, Route, Sprout, Wallet } from "lucide-react";
+import { Activity, Building2, FileSignature, FileText, Route, Wallet } from "lucide-react";
 import { AppSidebar, type NavSection } from "@/components/demo/app-sidebar";
 import { ContractPanel } from "@/components/demo/contract-panel";
-import { FundPanel } from "@/components/demo/fund-panel";
+import { FundActivity } from "@/components/demo/fund-activity";
 import { EscrowPanel } from "@/components/demo/escrow-panel";
-import { InvestorPanel } from "@/components/demo/investor-panel";
+import { PortfolioPanel } from "@/components/demo/portfolio-panel";
 import { PropertiesPanel } from "@/components/demo/properties-panel";
 import { JourneysPanel } from "@/components/demo/journeys-panel";
 import { TenantPanel } from "@/components/demo/tenant-panel";
@@ -34,8 +34,7 @@ const SECTIONS: Record<Role, NavSection[]> = {
   ],
   inversor: [
     { id: "propiedades", label: "Propiedades", icon: Building2 },
-    { id: "inversion", label: "Mi inversión", icon: Wallet },
-    { id: "micro", label: "Invertí desde poco", icon: Sprout },
+    { id: "inversion", label: "Portfolio", icon: Wallet },
     { id: "actividad", label: "Actividad", icon: Activity },
     { id: "recorridos", label: "Recorridos", icon: Route },
   ],
@@ -55,10 +54,9 @@ const TITLES: Record<string, { title: string; lead: string }> = {
     lead: "Las viviendas piloto que financia el Fondo Aire, con su contrato en Cardano.",
   },
   inversion: {
-    title: "Mi inversión",
-    lead: "Cada cuota del inquilino te paga el alquiler; su ahorro queda bloqueado en el contrato.",
+    title: "Portfolio",
+    lead: "Tus cuotapartes del Fondo Aire y los contratos que financiás: cada cuota del inquilino paga alquiler.",
   },
-  micro: { title: "Invertí desde poco", lead: "Un fondo en tUSDM que cobra el alquiler de los contratos Aire." },
   recorridos: {
     title: "Recorridos",
     lead: "Tres casos completos, de punta a punta, con cada paso verificable en Cardano preprod.",
@@ -87,6 +85,12 @@ function DemoPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [lastTx, setLastTx] = useState<string | null>(null);
+  // Fund txs this investor sent from the page, so Actividad can label them as theirs.
+  const [myFundTxs, setMyFundTxs] = useState<string[]>([]);
+  const onFundTx = useCallback((hash: string) => {
+    setLastTx(hash);
+    setMyFundTxs((prev) => [...prev, hash]);
+  }, []);
   // Bumped on each confirmed payment; replays the split and amount animations.
   const [pulse, setPulse] = useState(0);
   // True once this page saw its own exit go through; otherwise an ended lease reads "closed".
@@ -187,7 +191,7 @@ function DemoPage() {
         <p className="mt-2 max-w-2xl text-muted-foreground print:hidden">{lead}</p>
 
         <div className="mt-8 space-y-6">
-          {active !== "micro" && active !== "propiedades" && active !== "recorridos" && active !== "documento" && status}
+          {active !== "inversion" && active !== "propiedades" && active !== "recorridos" && active !== "documento" && status}
 
           {/* Kept mounted so the wallet connection survives role switches. */}
           {leaseLive && (
@@ -204,19 +208,13 @@ function DemoPage() {
             </div>
           )}
 
-          {/* Mounted on show, so the rent animation plays when switching from the tenant. */}
-          {leaseLive && active === "inversion" && (
-            <div className="grid gap-6 lg:grid-cols-2">
-              <InvestorPanel view={view} pulse={pulse} />
-              <EscrowPanel view={view} pulse={pulse} />
-            </div>
-          )}
+          {active === "inversion" && <PortfolioPanel onTx={onFundTx} />}
 
           {active === "documento" && <ContractPanel view={view} />}
-          {active === "propiedades" && <PropertiesPanel />}
+          {active === "propiedades" && <PropertiesPanel onTx={onFundTx} />}
           {active === "recorridos" && <JourneysPanel />}
-          {active === "micro" && <FundPanel lease={view ?? null} onTx={setLastTx} />}
           {active === "actividad" && configured && <Timeline entries={entries} error={timelineError} />}
+          {active === "actividad" && <FundActivity mine={myFundTxs} />}
         </div>
       </main>
     </div>

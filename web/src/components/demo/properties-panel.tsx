@@ -14,7 +14,9 @@ import {
   scanUrl,
   shortAddress,
 } from "@/lib/format";
-import { readLease, type LeaseView } from "@/lib/lease-client";
+import { PilotInvest } from "@/components/demo/pilot-invest";
+import { financingStatus } from "@/lib/invest";
+import { fundAddress, readLease, type LeaseView } from "@/lib/lease-client";
 import { PILOTS, type Pilot } from "@/lib/pilots";
 
 const usd = (n: number) => `USD ${n.toLocaleString("es-AR")}`;
@@ -35,11 +37,14 @@ function PilotDetails({
   pilot,
   lease,
   onPhotos,
+  onInvest,
 }: {
   pilot: Pilot;
   lease: LeaseRead;
   onPhotos: () => void;
+  onInvest: () => void;
 }) {
+  const financing = financingStatus(lease, fundAddress());
   return (
     // Collapsed by default so the panel never covers the photos; native <details> keeps it accessible.
     <details className="group text-sm">
@@ -102,12 +107,22 @@ function PilotDetails({
       >
         Ver fotos completas
       </button>
+      <button
+        type="button"
+        className="mt-2 w-full rounded-full bg-white px-3 py-1.5 text-xs font-medium text-[#0b2547] hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40"
+        disabled={!financing.open}
+        onClick={onInvest}
+      >
+        Invertir
+      </button>
+      <p className="mt-2 text-xs text-white/60">{financing.open ? "Financiación abierta" : financing.reason}</p>
     </details>
   );
 }
 
-export function PropertiesPanel() {
+export function PropertiesPanel({ onTx }: { onTx?: (hash: string) => void }) {
   const [leases, setLeases] = useState<Record<string, LeaseRead>>({});
+  const [investing, setInvesting] = useState<string | null>(null);
   const [shown, setShown] = useState<Pilot | null>(null);
   const photos = useRef<HTMLDialogElement>(null);
 
@@ -136,8 +151,14 @@ export function PropertiesPanel() {
               pilot={p}
               lease={leases[p.id]}
               onPhotos={() => setShown(p)}
+              onInvest={() => setInvesting(p.id)}
             />
           ),
+          overlay: (() => {
+            const lease = leases[p.id];
+            if (investing !== p.id || typeof lease !== "object" || lease === null) return undefined;
+            return <PilotInvest pilot={p} lease={lease} onClose={() => setInvesting(null)} onTx={onTx} />;
+          })(),
         }))}
         title="Propiedades piloto"
         loop

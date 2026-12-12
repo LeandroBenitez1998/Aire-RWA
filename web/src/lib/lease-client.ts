@@ -95,8 +95,9 @@ export async function connectTenant(
 const reader = () => contract(undefined as unknown as BrowserWallet);
 
 /** Escrow address and equity unit of the configured lease; known even after it ended. */
-export function leaseAddresses(): { escrowAddress: string; equityUnit: string } | null {
-  const seed = leaseSeed();
+export function leaseAddresses(
+  seed: SeedUtxo | null = leaseSeed(),
+): { escrowAddress: string; equityUnit: string } | null {
   if (seed === null) return null;
   try {
     const scripts = reader().getScripts(seed);
@@ -223,6 +224,13 @@ export async function connectInvestor(walletId?: string): Promise<Investor> {
 export async function sharesHeld(investor: Investor, shareUnit: string): Promise<bigint> {
   const balance = await investor.wallet.getBalance();
   return BigInt(balance.find((a) => a.unit === shareUnit)?.quantity ?? "0");
+}
+
+/** tUSDM and tADA held by the investor's wallet, in base units. */
+export async function investorBalances(investor: Investor): Promise<{ tusdm: bigint; ada: bigint }> {
+  const balance = await investor.wallet.getBalance();
+  const qty = (unit: string) => BigInt(balance.find((a) => a.unit === unit)?.quantity ?? "0");
+  return { tusdm: qty(payUnit(TUSDM_PREPROD)), ada: qty("lovelace") };
 }
 
 function requireFundSeed(): SeedUtxo {

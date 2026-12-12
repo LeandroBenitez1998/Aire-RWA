@@ -41,6 +41,20 @@ export function timelineEntries(txHashes: string[], ended: LeaseEnd): TimelineEn
   });
 }
 
+/**
+ * Labels the fund address's transactions, oldest first. Rent is a tx the fund shares with a lease
+ * escrow; `mine` are the investor's own txs from this page. The rest are other deposits or exits.
+ */
+// ponytail: deposit vs withdraw is not told apart; read each tx's share mint/burn if that matters.
+export function fundTimelineEntries(txHashes: string[], rent: Set<string>, mine: Set<string>): TimelineEntry[] {
+  return txHashes.map((txHash, i) => {
+    if (i === 0) return { label: "Fondo abierto", txHash };
+    if (rent.has(txHash)) return { label: "Alquiler cobrado", txHash };
+    if (mine.has(txHash)) return { label: "Tu inversión", txHash };
+    return { label: "Inversión o retiro", txHash };
+  });
+}
+
 export type Role = "inquilino" | "inversor";
 
 /** Role from the `rol` query param; anything unknown shows the tenant. */

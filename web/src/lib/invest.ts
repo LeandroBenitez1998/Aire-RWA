@@ -1,0 +1,101 @@
+// Pure rules for the "Invertir" flow on the property cards. No chain access, so it is unit-tested.
+
+import { payoutFor, sharesFor } from "aire-off-chain";
+
+/** What `held` shares are worth today; 0 for a wallet that holds none (payoutFor throws on 0). */
+export function holdingValue(held: bigint, assets: bigint, shares: bigint): bigint {
+  return held > 0n && held <= shares ? payoutFor(held, assets, shares) : 0n;
+}
+
+/** Shares a deposit would mint; 0 when nothing is typed or the fund cannot price it (sharesFor throws). */
+export function mintPreview(amount: bigint | null, assets: bigint, shares: bigint): bigint {
+  if (amount === null || amount <= 0n) return 0n;
+  if (shares > 0n && assets === 0n) return 0n;
+  return sharesFor(amount, assets, shares);
+}
+
+/** What the page knows about a pilot lease: undefined = loading, null = ended, string = read error. */
+export type LeaseInfo = undefined | null | string | { treasury: string; equity: bigint; target: bigint };
+
+export type Financing = { open: boolean; reason: string | null };
+
+/** A property takes investment only while its lease is open, unmet, and pays its rent into the fund. */
+export function financingStatus(lease: LeaseInfo, fundAddress: string | null): Financing {
+  if (lease === undefined) return { open: false, reason: "Leyendo el contrato en preprod…" };
+  if (typeof lease === "string") return { open: false, reason: "No pudimos leer el contrato de esta propiedad." };
+  if (lease === null) return { open: false, reason: "Financiación cerrada: el contrato ya terminó." };
+  if (fundAddress === null) return { open: false, reason: "El fondo no está configurado." };
+  if (lease.treasury !== fundAddress) {
+    return { open: false, reason: "El alquiler de este contrato no se paga al fondo." };
+  }
+  if (lease.equity >= lease.target) {
+    return { open: false, reason: "El inquilino llegó a su meta: esta propiedad ya no necesita financiación." };
+  }
+  return { open: true, reason: null };
+}
+
+/** Below this much tADA a transaction is likely to fail for lack of fees and min-UTxO. */
+export const LOW_ADA = 2_000_000n;
+
+export type InvestCheck = {
+  /** The invest button may be pressed. */
+  ok: boolean;
+  /** Why not (shown next to the amount); null while nothing is typed. */
+  message: string | null;
+  /** Does not block, but the tenant should know. */
+  warning: string | null;
+};
+
+/**
+ * Can this wallet invest this amount? Amounts are base units of tUSDM.
+ * `shares` is what the fund would mint for the deposit (0 means it is too small).
+ */
+export function checkInvestment(i: {
+  amount: bigint | null;
+  balance: bigint;
+  ada: bigint;
+  shares: bigint;
+}): InvestCheck {
+  const warning = i.ada < LOW_ADA ? "Tenés poco tADA: las comisiones de red pueden no alcanzar." : null;
+  if (i.balance <= 0n) {
+    return { ok: false, message: "Esta wallet no tiene tUSDM para invertir.", warning };
+  }
+  if (i.amount === null) return { ok: false, message: null, warning };
+  if (i.amount > i.balance) {
+    return { ok: false, message: "No te alcanza: el monto supera tu saldo de tUSDM.", warning };
+  }
+  if (i.shares <= 0n) {
+    return { ok: false, message: "Monto demasiado chico: no alcanzaría para una cuotaparte.", warning };
+  }
+  return { ok: true, message: null, warning };
+}
+
+export type YieldRow = {
+  name: string;
+  status: "activo" | "terminado" | "fuera del fondo" | "leyendo" | "error";
+  /** Rent this lease has paid so far; null when the lease ended and its state is gone from the chain. */
+  rentCollected: bigint | null;
+  /** Rent each new installment pays into the fund; 0 when it no longer does. */
+  rentPerInstallment: bigint;
+  /** The holder's part of that rent, by their share of the fund. */
+  yourCut: bigint;
+};
+
+type YieldLease = undefined | null | string | { treasury: string; rent: bigint; rentTotal: bigint };
+
+/** Which properties pay rent into the fund, and how much of each new installment reaches the holder. */
+export function yieldSources(
+  leases: { name: string; lease: YieldLease }[],
+  fundAddress: string | null,
+  position: { held: bigint; total: bigint },
+): YieldRow[] {
+  return leases.map(({ name, lease }) => {
+    const none = { rentPerInstallment: 0n, yourCut: 0n };
+    if (lease === undefined) return { name, status: "leyendo", rentCollected: null, ...none };
+    if (typeof lease === "string") return { name, status: "error", rentCollected: null, ...none };
+    if (lease === null) return { name, status: "terminado", rentCollected: null, ...none };
+    if (lease.treasury !== fundAddress) return { name, status: "fuera del fondo", rentCollected: lease.rentTotal, ...none };
+    const yourCut = position.total > 0n ? (lease.rent * position.held) / position.total : 0n;
+    return { name, status: "activo", rentCollected: lease.rentTotal, rentPerInstallment: lease.rent, yourCut };
+  });
+}
