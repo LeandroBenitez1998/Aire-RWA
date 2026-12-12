@@ -33,3 +33,5 @@ Thumbs.db
 /.midnight-expert/
 /skills-lock.json
 .gstack/
+.vercel
+.env*
