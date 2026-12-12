@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [seaslug, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aiken-lang/setup-aiken@v1.0.4
+        with:
+          version: v1.1.24
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            off-chain/package-lock.json
+            web/package-lock.json
+
+      # On-chain: validator tests, then the blueprint every other component reads.
+      - name: On-chain tests
+        run: just -f on-chain/Justfile test
+      - name: Build blueprint
+        run: just -f on-chain/Justfile build
+
+      # Off-chain: the web app imports this package, so build it before web/.
+      - name: Off-chain install
+        working-directory: off-chain
+        run: npm ci
+      - name: Off-chain build
+        working-directory: off-chain
+        run: npm run build
+      - name: Off-chain tests
+        working-directory: off-chain
+        run: npm test
+
+      - name: Web install
+        working-directory: web
+        run: npm ci
+      - name: Web unit tests
+        working-directory: web
+        run: npm test
+      - name: Web lint
+        working-directory: web
+        run: npm run lint
+      # next build also typechecks (it generates Next's route types first).
+      - name: Web build
+        working-directory: web
+        run: npm run build
+
+      # E2E against the production build. No chain key in CI: pages render
+      # their "not configured" states and the proxy still enforces its allowlist.
+      - name: Web e2e
+        working-directory: web
+        run: |
+          npm start &
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/ >/dev/null && break; sleep 1; done
+          npx e2e run
