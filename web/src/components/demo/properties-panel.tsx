@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { formatTusdm, friendlyError, scanUrl, shortAddress } from "@/lib/format";
 import { readLease, type LeaseView } from "@/lib/lease-client";
+import { LiquidGlassHelixCarousel } from "@/components/ui/liquid-glass-helix-carousel";
 import { PILOTS, type Pilot } from "@/lib/pilots";
 
 const usd = (n: number) => `USD ${n.toLocaleString("es-AR")}`;
@@ -20,7 +21,7 @@ function PilotCard({ pilot }: { pilot: Pilot }) {
     <article className="overflow-hidden rounded-2xl border">
       <div className="relative">
         {/* eslint-disable-next-line @next/next/no-img-element -- static placeholder, swapped later */}
-        <img src={pilot.photo} alt={`${pilot.name}: ${pilot.description}`} className="aspect-[8/5] w-full object-cover" />
+        <img src={pilot.photos[0].src} alt={pilot.photos[0].alt} className="aspect-[8/5] w-full object-cover" />
         <span className="absolute left-3 top-3 rounded-full bg-background/90 px-2 py-0.5 text-xs">Foto de ejemplo</span>
       </div>
       <div className="p-6">
@@ -75,6 +76,12 @@ function PilotCard({ pilot }: { pilot: Pilot }) {
 export function PropertiesPanel() {
   return (
     <div className="space-y-4">
+      <LiquidGlassHelixCarousel
+        galleries={PILOTS.map((p) => ({ label: `${p.name} · ${p.zone}`, images: p.photos }))}
+        title="Fotos de los pilotos"
+        className="overflow-hidden rounded-2xl"
+        style={{ "--gallery-preview-height": "420px" } as CSSProperties}
+      />
       <div className="grid gap-6 lg:grid-cols-2">
         {PILOTS.map((p) => (
           <PilotCard key={p.id} pilot={p} />
