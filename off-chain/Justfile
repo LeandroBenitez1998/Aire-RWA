@@ -81,3 +81,19 @@ lease-status seed: _install
 
 clean:
     @rm -rf node_modules dist
+
+# Investor fund (spec/fund.md). Prints the seed and the address to use as a lease treasury.
+fund-open: _install
+    npx tsx src/cli.ts fund-open
+
+# Deposit <amount> base units of PAY_ASSET; signed by INVESTOR_MNEMONIC (else MNEMONIC).
+fund-deposit seed amount: _install
+    npx tsx src/cli.ts fund-deposit {{seed}} {{amount}}
+
+# Burn <shares> and withdraw their part of the fund.
+fund-withdraw seed shares: _install
+    npx tsx src/cli.ts fund-withdraw {{seed}} {{shares}}
+
+# Show assets, shares, value per share and the investor's holding.
+fund-status seed: _install
+    npx tsx src/cli.ts fund-status {{seed}}
