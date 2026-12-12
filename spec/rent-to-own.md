@@ -1,8 +1,5 @@
 # Rent-to-own protocol (Aire)
 
-> Status: draft for the Cardano DevX Hackathon (Dec 2026). Replaces the
-> gift-card example once the validators land.
-
 ## Overview
 
 A **resident** rents a home under a rent-to-own agreement with an **operator**
@@ -13,16 +10,21 @@ monthly **installment** is split on-chain:
 - the **equity share** stays locked in the lease UTxO (**escrow**), and the
   protocol mints the same amount of **equity tokens** to the resident.
 
-Equity tokens are the resident's on-chain record of progressive ownership
-("staircasing"). They are always backed 1:1 by lovelace in escrow. When the
-resident reaches the agreed target, the lease is **completed** (the off-chain
-trust transfers the property and the escrow is released). If the resident
-leaves early, they **exit**: they burn their equity tokens and take the escrow
-back. The landlord never holds the resident's savings.
+Equity tokens are the resident's on-chain receipt of progressive ownership
+("staircasing"). While the lease is open they are backed 1:1 by the payment
+asset in escrow. When the resident reaches the agreed target, the lease is
+**completed** (the off-chain trust transfers the property and the escrow goes
+to the treasury). If the resident leaves early, they **exit**: they burn their
+equity tokens and take the escrow back. If an installment is overdue, the
+operator **defaults** the lease and the escrow goes back to the resident.
+After Complete and Default the tokens stay with the resident as a receipt of
+what was paid; the escrow has left, so they are no longer backed. The landlord
+never holds the resident's savings.
 
 An **admin** can pause the protocol through the contracts-library Settings
 instance (`pause_protocol`). Pause blocks new payments and completion, but
-**never blocks exit**: a paused protocol cannot trap a resident's savings.
+**never blocks exit or default**: a paused protocol cannot trap a resident's
+savings.
 
 > Legal framing: equity tokens represent an economic participation recorded
 > against a trust, not direct title to the property. The property itself lives
@@ -45,7 +47,7 @@ policy id and script address.
 | Asset | Asset name | Supply | Meaning |
 |---|---|---|---|
 | Lease thread NFT | `lease` | exactly 1 while the lease is open | Identifies the authentic lease UTxO. |
-| Equity token | `equity` | equals `datum.equity` | 1 token = 1 base unit of the payment asset held in escrow. |
+| Equity token | `equity` | equals `datum.equity` while open | 1 token = 1 base unit of the payment asset paid into escrow; backed by the escrow while the lease is open, a receipt after Complete or Default. |
 
 Payments are in one **payment asset** fixed per lease: tUSDM (stablecoin) on
 preprod, or ADA as a fallback (and on the local devnet, which has no tUSDM).
@@ -72,7 +74,7 @@ Datum (inline, on the lease UTxO):
 LeaseDatum {
   resident: Address,               -- payment credential must be a key; receives equity
   operator: VerificationKeyHash,
-  treasury: Address,               -- rent destination (key or script, e.g. the investor fund: spec/fund.md)
+  treasury: Address,               -- rent destination: a key address, or the investor fund's script address (spec/fund.md)
   installment: Int,                -- payment-asset units per payment, > 0
   equity_bps: Int,                 -- equity share in basis points, 1..9999
   equity_target: Int,              -- equity (payment-asset units) needed to complete, > 0
@@ -100,10 +102,22 @@ Common: the spent input holds the `lease` NFT and an inline `LeaseDatum`.
 
 | Redeemer | Paused? | Must hold |
 |---|---|---|
-| `Pay` | must be `False` | `equity < equity_target`; mint is exactly `+e equity`; exactly one continuing output at this address (same full address) whose value is only lovelace + the `lease` NFT + the payment asset, with payment asset ≥ input's + `e` (and, for non-ADA leases, lovelace ≥ input's, so a payer cannot drain the min-ADA deposit), and inline datum equal to the input datum except `paid + 1`, `equity + e` and `due + period` (late payments are accepted until a `Default`); an output whose address **equals** `treasury` carries ≥ `rent` of the payment asset **and an inline datum equal to the spent lease `OutputReference`** (anti double-satisfaction); outputs at the `resident` address carry ≥ (equity tokens in all inputs) + `e`, so tokens the resident already held cannot stand in for the new ones. |
-| `Complete` | must be `False` | `equity ≥ equity_target`; `resident` and `operator` sign; mint is exactly `-1 lease` (equity tokens stay with the resident as the ownership record); an output at `treasury` carries ≥ the escrow's payment asset, tagged with the lease out-ref. |
+| `Pay` | must be `False` | the validity range has a finite lower bound `< due` (prepaying is allowed; after `due` only `Default`); `equity < equity_target`; mint is exactly `+e equity`; exactly one continuing output at this address (same full address) whose value is only lovelace + the `lease` NFT + the payment asset, with payment asset ≥ input's + `e` (and, for non-ADA leases, lovelace ≥ input's, so a payer cannot drain the min-ADA deposit), and inline datum equal to the input datum except `paid + 1`, `equity + e` and `due + period`; `rent` reaches the treasury (see below); outputs at the `resident` address carry ≥ (equity tokens in all inputs) + `e`, so tokens the resident already held cannot stand in for the new ones. |
+| `Complete` | must be `False` | `equity ≥ equity_target`; `resident` and `operator` sign; mint is exactly `-1 lease` (equity tokens stay with the resident as a receipt); the escrow's payment asset reaches the treasury (see below). |
 | `Exit` | ignored | `resident` signs; mint is exactly `-1 lease` and `-equity equity`; an output at `resident` carries ≥ the escrow's payment asset, tagged with the lease out-ref. |
-| `Default` | ignored | the validity range has a finite lower bound `> due` (an installment was missed); `operator` signs; mint is exactly `-1 lease` (equity tokens stay with the resident as the record of what was paid); an output at `resident` carries ≥ the escrow's payment asset, tagged with the lease out-ref. |
+| `Default` | ignored | the validity range has a finite lower bound `> due` (an installment was missed); `operator` signs; mint is exactly `-1 lease` (equity tokens stay with the resident as a receipt); an output at `resident` carries ≥ the escrow's payment asset, tagged with the lease out-ref. |
+
+**Reaching the treasury** (`amount` = `rent` on Pay, the escrow's payment asset
+on Complete):
+- *Key treasury*: an output whose address **equals** `treasury` carries ≥
+  `amount` of the payment asset **and an inline datum equal to the spent lease
+  `OutputReference`** (anti double-satisfaction).
+- *Script treasury* (the investor fund): the transaction spends the one input
+  at `treasury` holding `(treasury script hash, "fund")` and has one output at
+  `treasury` holding it, whose payment asset equals the input's + `amount`
+  exactly; nothing is minted or burned under the treasury script's policy
+  (share supply does not change). The fund checks the same increase
+  (spec/fund.md).
 
 Pause is read from the reference input holding the Settings NFT
 (`protocol_settings.read`), as in the gift-card example. `Exit` does not
@@ -125,7 +139,9 @@ require that reference input; neither does `Default`.
 | Inputs | Lease UTxO (`Pay`), payer's funds. |
 | Reference inputs | Settings UTxO. |
 | Mint | `+e equity`, redeemer `Settle`. |
-| Outputs | Continuing lease UTxO (+`e` payment asset, updated datum); `rent` to treasury (datum = lease out-ref, padded to min-UTxO by the builder); `e equity` to resident. |
+| Inputs (fund treasury) | Also the fund state UTxO (any redeemer). |
+| Outputs | Continuing lease UTxO (+`e` payment asset, updated datum); key treasury: `rent` to treasury (datum = lease out-ref, padded to min-UTxO by the builder); fund treasury: the fund state grown by `rent`; `e equity` to resident. |
+| Validity | `invalid_before` now, which must be before `due`. |
 
 ### Complete
 | | |
@@ -133,7 +149,8 @@ require that reference input; neither does `Default`.
 | Inputs | Lease UTxO (`Complete`). |
 | Reference inputs | Settings UTxO. |
 | Mint | `-1 lease`, redeemer `Settle`. |
-| Outputs | Escrow to treasury (datum = lease out-ref). |
+| Inputs (fund treasury) | Also the fund state UTxO. |
+| Outputs | Key treasury: escrow to treasury (datum = lease out-ref). Fund treasury: the fund state grown by the escrow's payment asset (a token lease's min-ADA returns to the builder). |
 | Signers | resident, operator. |
 
 ### Exit
@@ -156,11 +173,15 @@ require that reference input; neither does `Default`.
 ## Invariants
 
 1. **Uniqueness.** At most one `lease` NFT per policy: `Open` spends `seed`.
-2. **Full backing.** While open, the lease UTxO holds ≥ `datum.equity` of the
-   payment asset (plus min-ADA), and circulating `equity` tokens == `datum.equity`.
+2. **Full backing while open.** While open, the lease UTxO holds ≥
+   `datum.equity` of the payment asset (plus min-ADA), and the tokens minted
+   for it total `datum.equity`. Complete and Default release the escrow and
+   leave the tokens with the resident as an unbacked receipt; only Exit burns
+   them.
 3. **Exact split.** Each `Pay` moves at least `e` of the payment asset into
-   escrow and ≥ `rent` to the treasury address, and mints exactly `e` equity
-   tokens. `paid` grows by one.
+   escrow and `rent` to the treasury (≥ `rent` to a key treasury, exactly
+   `rent` into the fund state), and mints exactly `e` equity tokens. `paid`
+   grows by one. Pay is only valid before `due`.
 4. **Immutable terms.** `resident`, `operator`, `treasury`, `installment`,
    `equity_bps`, `equity_target`, `period` never change after `Open`; `due`
    only moves forward by `period` on each `Pay`.
@@ -169,24 +190,28 @@ require that reference input; neither does `Default`.
    the resident's address. `Complete` must send it to the treasury. A
    `Default` (missed installment) also sends it to the resident: a tenant who
    stops paying gets their savings back and the lease closes.
-6. **No double satisfaction.** Each treasury payment and each escrow release
-   is tagged with the lease's out-ref; each lease has its own script, so leases cannot share
-   continuing outputs or tokens.
+6. **No double satisfaction.** Each key-treasury payment and each escrow
+   release is tagged with the lease's out-ref; a fund payment grows the single
+   fund state by exactly this lease's amount, so two leases cannot share one
+   increase; each lease has its own script, so leases cannot share continuing
+   outputs or tokens.
 7. **No token dust.** The lease output holds only lovelace, the `lease` NFT
    and the payment asset.
 8. **Exact destinations.** Rent and equity go to the full addresses agreed at
    `Open` (stake credential included), so a third-party payer cannot redirect
    staking rewards.
 
-## Known limitations (stated in the pitch)
+## Known limitations
 
 - The operator is trusted for the off-chain deed transfer and property value.
 - `Exit` requires the resident to still hold all equity tokens; transferring
   them forfeits the exit path (secondary market is out of scope).
 - `Default` only closes the lease and returns the savings; the physical
   eviction and the property handover happen off-chain.
-- Equity tokens survive `Complete` and `Default` as the record of what was
-  paid; only `Exit` burns them.
+- Equity tokens survive `Complete` and `Default` as a receipt of what was
+  paid, no longer backed by the escrow; only `Exit` burns them.
+- One lease payment per transaction per fund, and payments into the same fund
+  contend for its single state UTxO.
 - For a token-paid lease, `Default` binds only the payment asset to the
   resident; the operator builds the transaction, so the escrow's min-ADA
   deposit is not bound (the off-chain builder returns it to the resident).
@@ -197,13 +222,13 @@ require that reference input; neither does `Default`.
 
 ## Out of scope
 
-- Investor pool and yield distribution to fideicomiso investors.
 - Rent indexation, default penalties, exit penalties.
 - Restricting equity-token transfers.
 
 ## Implementation
 
 - Validator: `on-chain/validators/lease.ak` (Aiken), reusing `protocol_settings`.
-- Transactions: `off-chain/` (MeshJS): `open`, `pay`, `complete`, `exit`, plus
-  the existing `settings-init` / `pause` / `unpause`.
+- Shared types: `on-chain/lib/aire.ak` (`LeaseDatum`, `equity_share`, the fund thread name).
+- Transactions: `off-chain/` (MeshJS): `open`, `pay`, `complete`, `exit`,
+  `default`, plus the existing `settings-init` / `pause` / `unpause`.
 - Compiled validator: `blueprint/plutus.json`.

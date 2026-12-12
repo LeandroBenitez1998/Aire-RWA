@@ -1,0 +1,33 @@
+use aiken/crypto.{VerificationKeyHash}
+use cardano/address.{Address}
+
+// Types shared by the two Aire validators. The lease writes rent and escrow
+// into the fund's state UTxO, and the fund reads the lease's datum to check
+// that the increase equals what the lease delivers.
+
+/// Asset name of the fund's thread NFT. Its policy is the fund script hash,
+/// so a lease whose treasury is a script finds the state by
+/// `(treasury script hash, fund_name)`.
+pub const fund_name = "fund"
+
+pub type LeaseDatum {
+  resident: Address,
+  operator: VerificationKeyHash,
+  treasury: Address,
+  installment: Int,
+  equity_bps: Int,
+  equity_target: Int,
+  paid: Int,
+  equity: Int,
+  /// Milliseconds between installments.
+  period: Int,
+  /// POSIX ms by which the next installment is due (grace included). Pay
+  /// needs a validity lower bound before it; after it the operator may
+  /// `Default`.
+  due: Int,
+}
+
+/// Equity share of one installment, in base units of the payment asset.
+pub fn equity_share(d: LeaseDatum) -> Int {
+  d.installment * d.equity_bps / 10000
+}
