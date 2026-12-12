@@ -34,9 +34,13 @@ export const PILOTS: Pilot[] = [
     id: "piloto-2",
     name: "Piloto 2",
     zone: "Zona sur, CABA",
-    description: "3 ambientes, 62 m², patio",
+    description: "3 ambientes, 62 m², balcón con vista",
     priceUsd: 75_000,
-    photos: [{ src: "/pilotos/piloto-2.svg", title: "Living", alt: "Foto de ejemplo del living del Piloto 2", credit: "Foto de ejemplo" }],
+    photos: [
+      { src: "/pilotos/piloto-2/1.jpg", title: "Living", alt: "Living con ventanal de piso a techo y vista a la ciudad al atardecer" },
+      { src: "/pilotos/piloto-2/2.jpg", title: "Balcón", alt: "Balcón con sillones de mimbre blancos y vista a torres de la ciudad" },
+      { src: "/pilotos/piloto-2/3.jpg", title: "Baño", alt: "Baño con ducha de vidrio, vanitory blanco y espejo iluminado" },
+    ],
     seed: parseSeed("e661f17f5ec5b13aa6c6d0b236591a302679f2c7237d4be262690ecc2018cdd7#1"),
   },
 ];
