@@ -76,9 +76,22 @@ function PilotDetails({
       {lease === undefined && (
         <p className="mt-3 text-white/60">Leyendo el contrato en preprod…</p>
       )}
-      {lease === null && (
-        <p className="mt-3 text-white/60">Este contrato ya terminó.</p>
-      )}
+      {lease === null &&
+        (pilot.completedTx ? (
+          <p className="mt-3">
+            Completado · llave entregada.{" "}
+            <a
+              className="underline"
+              href={scanUrl("transaction", pilot.completedTx)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Ver cierre
+            </a>
+          </p>
+        ) : (
+          <p className="mt-3 text-white/60">Este contrato ya terminó.</p>
+        ))}
       {typeof lease === "string" && (
         <p className="mt-3 text-red-300">{lease}</p>
       )}

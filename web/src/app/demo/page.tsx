@@ -2,12 +2,13 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Activity, Building2, FileText, Sprout, Wallet } from "lucide-react";
+import { Activity, Building2, FileText, Route, Sprout, Wallet } from "lucide-react";
 import { AppSidebar, type NavSection } from "@/components/demo/app-sidebar";
 import { FundPanel } from "@/components/demo/fund-panel";
 import { EscrowPanel } from "@/components/demo/escrow-panel";
 import { InvestorPanel } from "@/components/demo/investor-panel";
 import { PropertiesPanel } from "@/components/demo/properties-panel";
+import { JourneysPanel } from "@/components/demo/journeys-panel";
 import { TenantPanel } from "@/components/demo/tenant-panel";
 import { Timeline } from "@/components/demo/timeline";
 import { parseRole, timelineEntries, type Role, type TimelineEntry } from "@/lib/demo-model";
@@ -27,12 +28,14 @@ const SECTIONS: Record<Role, NavSection[]> = {
   inquilino: [
     { id: "contrato", label: "Mi contrato", icon: FileText },
     { id: "actividad", label: "Actividad", icon: Activity },
+    { id: "recorridos", label: "Recorridos", icon: Route },
   ],
   inversor: [
     { id: "propiedades", label: "Propiedades", icon: Building2 },
     { id: "inversion", label: "Mi inversión", icon: Wallet },
     { id: "micro", label: "Invertí desde poco", icon: Sprout },
     { id: "actividad", label: "Actividad", icon: Activity },
+    { id: "recorridos", label: "Recorridos", icon: Route },
   ],
 };
 
@@ -50,6 +53,10 @@ const TITLES: Record<string, { title: string; lead: string }> = {
     lead: "Cada cuota del inquilino te paga el alquiler; su ahorro queda bloqueado en el contrato.",
   },
   micro: { title: "Invertí desde poco", lead: "Un fondo en tUSDM que cobra el alquiler de los contratos Aire." },
+  recorridos: {
+    title: "Recorridos",
+    lead: "Tres casos completos, de punta a punta, con cada paso verificable en Cardano preprod.",
+  },
   actividad: { title: "Actividad", lead: "Todo lo que pasó en este contrato, verificable en Cardano." },
 };
 
@@ -174,7 +181,7 @@ function DemoPage() {
         <p className="mt-2 max-w-2xl text-muted-foreground">{lead}</p>
 
         <div className="mt-8 space-y-6">
-          {active !== "micro" && active !== "propiedades" && status}
+          {active !== "micro" && active !== "propiedades" && active !== "recorridos" && status}
 
           {/* Kept mounted so the wallet connection survives role switches. */}
           {leaseLive && (
@@ -200,6 +207,7 @@ function DemoPage() {
           )}
 
           {active === "propiedades" && <PropertiesPanel />}
+          {active === "recorridos" && <JourneysPanel />}
           {active === "micro" && <FundPanel lease={view ?? null} onTx={setLastTx} />}
           {active === "actividad" && configured && <Timeline entries={entries} error={timelineError} />}
         </div>
