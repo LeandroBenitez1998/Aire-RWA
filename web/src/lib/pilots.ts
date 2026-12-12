@@ -20,9 +20,14 @@ export const PILOTS: Pilot[] = [
     id: "piloto-1",
     name: "Piloto 1",
     zone: "Zona oeste, GBA",
-    description: "2 ambientes, 45 m², balcón",
+    description: "2 ambientes, 45 m², balcón, terraza y cochera",
     priceUsd: 60_000,
-    photos: [{ src: "/pilotos/piloto-1.svg", title: "Living", alt: "Foto de ejemplo del living del Piloto 1", credit: "Foto de ejemplo" }],
+    photos: [
+      { src: "/pilotos/piloto-1/1.jpg", title: "Living con balcón", alt: "Living con sillón gris y ventanal al balcón con vista a la ciudad" },
+      { src: "/pilotos/piloto-1/2.jpg", title: "Baño", alt: "Baño con ducha de vidrio, vanitory de madera y espejo iluminado" },
+      { src: "/pilotos/piloto-1/3.jpg", title: "Terraza", alt: "Terraza del edificio al atardecer con vista a la ciudad" },
+      { src: "/pilotos/piloto-1/4.jpg", title: "Cochera", alt: "Cochera subterránea con lugares demarcados en amarillo" },
+    ],
     seed: parseSeed("0f30fb4a23ac38afa96fc76af0f5e52626bd993ee70dbc498a014868e9c24b61#1"),
   },
   {
