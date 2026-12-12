@@ -4,7 +4,47 @@ Rent-to-own leases run end to end on Cardano **preprod**, paid in tUSDM
 (policy `e675b46e4d2242c991a8932a99db3044e80515ae14b4c4ccf6b3f4c9`, asset
 `0014df10745553444d`) and gated by a contracts-library Settings instance.
 
-## Current validator: three separate roles (2026-12-11)
+## Current scripts: fund reads Settings, rent grows the fund state (2026-12-12)
+
+Run against the fund and lease validators of branch
+`feat/fund-settings-state-only` (commits `0273f1b`, `2919fdd`). The lease's
+treasury is the fund script, so Pay and Complete spend the fund's state UTxO
+and recreate it grown by exactly the rent or the escrow, in the same
+transaction. The investor is the operator's wallet in this run.
+
+| Script | Address | Script hash / policy id |
+|---|---|---|
+| Fund | `addr_test1wqk5vv69f9xshxr8perljyjdpzk8gq2dj06lxtnuxv5dm6cet68xj` | `2d463345494d0b98670e47f9124d08ac74014d93f5f32e7c3328ddeb` |
+| Lease | `addr_test1wpsxvxudp7vj5ud63eqa8efwvn32h7qn2estx5ggrl0400c8n2ahr` | `60661b8d0f992a71ba8e41d3e52e64e2abf8135660b351081fdf57bf` |
+
+- Fund seed: `3cb2b348f6bcdf9c64de9ac740be4beb1e79882d80e3ce1b6be330b19adf0bfb#1`
+- Lease seed: `6900474cc0d9d1534787e1635fb831d1c7ba578319af9239ea08063f7fcfae1a#1`
+  (installment 1 tUSDM, 25% equity, target 0.5 tUSDM, 30-day period)
+- Settings: the existing instance in `off-chain/settings.json`, not re-initialized.
+
+| # | Step | Result | Fund after | Transaction |
+|---|------|--------|------------|-------------|
+| 1 | Open the fund | ok | | [aeffbcf8…7771](https://preprod.cardanoscan.io/transaction/aeffbcf852ad5fe3a4d5931595d95551934b73df7edc032b32532fdd70c87771) |
+| 2 | Deposit 5 tUSDM (reads Settings) | ok | 5 / 5 shares | [6900474c…ae1a](https://preprod.cardanoscan.io/transaction/6900474cc0d9d1534787e1635fb831d1c7ba578319af9239ea08063f7fcfae1a) |
+| 3 | Open the lease, treasury = fund | ok | 5 / 5 | [41888dab…650f](https://preprod.cardanoscan.io/transaction/41888dab052cceb7d9b54f0ee6ba14e8f91991d2c9abb975a3759905b597650f) |
+| 4 | Pay 1: one tx spends the lease and the fund state; state grows by the 0.75 rent, 0.25 to escrow | ok | 5.75 / 5 | [fcd8f2a5…3a83](https://preprod.cardanoscan.io/transaction/fcd8f2a53c28558d37d41181700af023c2cd97cc228ed2765413d0900ac73a83) |
+| 5 | Propose pause | ok | | [71b38873…0cee](https://preprod.cardanoscan.io/transaction/71b38873cfee6d5df45413d156541b8fb2abf458700f2a05feb999a5a8f50cee) |
+| 6 | Apply pause | ok | | [4c05eb58…8bbf](https://preprod.cardanoscan.io/transaction/4c05eb58236adeea93fd481048bd9a2d93d213c272780ba7428ece59835d8bbf) |
+| 7 | Fund deposit while paused | **rejected** by the fund validator (`Spend[1] failed`, script `2d46…ddeb`), never submitted | 5.75 / 5 | — |
+| 8 | Lease payment while paused | **rejected** by the lease validator (script `6066…57bf`), never submitted | 5.75 / 5 | — |
+| 9 | Propose unpause | ok | | [23715ee4…9e51](https://preprod.cardanoscan.io/transaction/23715ee4b0c63f90b027474bb70ede89ecadceb554732ce9ab8b550d08ca9e51) |
+| 10 | Apply unpause | ok | | [2657ff57…3f1c](https://preprod.cardanoscan.io/transaction/2657ff5744670126037d97ea39232579e31552fc326610b949f3f3b75d0f3f1c) |
+| 11 | Pay 2: state grows by 0.75, equity reaches the 0.5 target | ok | 6.5 / 5 (1.30 per share) | [4d6ca840…0d28](https://preprod.cardanoscan.io/transaction/4d6ca840dc18236997e28ee51bf001c1ee81626d25f69771d176f8c4537d0d28) |
+| 12 | Withdraw 2 shares: 2.6 tUSDM to the operator address (investor = operator) | ok | 3.9 / 3 | [61940c5c…6024](https://preprod.cardanoscan.io/transaction/61940c5c9bf325fe85aab9f8c39aed4b36333cf06959b77c16d6fdc83bd06024) |
+| 13 | Complete: 0.5 escrow grows the fund state, lease closed | ok | 4.4 / 3 (1.466667 per share) | [9e327c14…2b34](https://preprod.cardanoscan.io/transaction/9e327c14a8454f588f07268aaa10d5962b418aefe7cc1b818ed8af9698c52b34) |
+
+A paused state increase cannot come from a real lease, because Pay and
+Complete are themselves blocked by the pause; that path is covered by the
+Aiken test `state_increase_by_rent_succeeds_while_paused_without_settings`.
+
+Everything below ran against earlier scripts and is kept as history.
+
+## Previous validator: three separate roles (2026-12-11)
 
 Run against the validator that enforces escrow destinations (commit `1788ee6`).
 Every role is a different wallet:
@@ -76,20 +116,22 @@ Resident is the same wallet as above.
 
 - Fund seed: `5e19771f96dd90f18a53e89b5036b9f33060cbc979261145ed589b1021a22803#1`
 - Fund address: `addr_test1wz2ym0qnxwqqdldu769wqh2cuvl02tsdyu6lpwpklcrvkmc2tcj6y`
-- Pilot 1 seed: `0f30fb4a23ac38afa96fc76af0f5e52626bd993ee70dbc498a014868e9c24b61#1` (installment 1 tUSDM, 25% equity, target 6 tUSDM)
+- Pilot 1 (first validator) seed: `0f30fb4a23ac38afa96fc76af0f5e52626bd993ee70dbc498a014868e9c24b61#1` (installment 1 tUSDM, 25% equity, target 6 tUSDM)
 - Pilot 2 seed: `e661f17f5ec5b13aa6c6d0b236591a302679f2c7237d4be262690ecc2018cdd7#1` (installment 0.8 tUSDM, 25% equity, target 4.8 tUSDM)
 
 | # | Step | Transaction |
 |---|------|-------------|
 | 1 | Open the fund | [4f18d99a…75ff](https://preprod.cardanoscan.io/transaction/4f18d99ad4a7b9777cd6ef4fdd20b89ba1dede6f88e0c4df2fcf23ef7d8f75ff) |
 | 2 | Investor deposits 20 tUSDM, gets 20 shares | [0f30fb4a…4b61](https://preprod.cardanoscan.io/transaction/0f30fb4a23ac38afa96fc76af0f5e52626bd993ee70dbc498a014868e9c24b61) |
-| 3 | Open pilot 1, treasury = fund | [e661f17f…cdd7](https://preprod.cardanoscan.io/transaction/e661f17f5ec5b13aa6c6d0b236591a302679f2c7237d4be262690ecc2018cdd7) |
+| 3 | Open pilot 1 (first validator), treasury = fund | [e661f17f…cdd7](https://preprod.cardanoscan.io/transaction/e661f17f5ec5b13aa6c6d0b236591a302679f2c7237d4be262690ecc2018cdd7) |
 | 4 | Open pilot 2, treasury = fund | [f7070e86…56ed](https://preprod.cardanoscan.io/transaction/f7070e868320b9a96f850cae3c81c6aa98add2e9fd2bc31cfb36cc1a535156ed) |
-| 5 | Pilot 1 installment: 0.75 tUSDM rent to the fund | [9c622167…f6df](https://preprod.cardanoscan.io/transaction/9c6221679f0472946a8cbf08d143917c0c5d2389b3229ddb542d8d48cb28f6df) |
+| 5 | Pilot 1 (first validator) installment: 0.75 tUSDM rent to the fund | [9c622167…f6df](https://preprod.cardanoscan.io/transaction/9c6221679f0472946a8cbf08d143917c0c5d2389b3229ddb542d8d48cb28f6df) |
 | 6 | Pilot 2 installment: 0.6 tUSDM rent to the fund | [aed89c7f…ac0e](https://preprod.cardanoscan.io/transaction/aed89c7fe9d6545de8a2a912b1103e2683d3e48e514e6b4e4f72c966655fac0e) |
 
 After step 6 `fund-status` reads 21.35 tUSDM against 20 shares: value per
-share 1.0675 (+6.75%), with both rent UTxOs waiting to be harvested.
+share 1.0675 (+6.75%). Under that fund validator rent landed as separate UTxOs
+at the fund address and a later deposit harvested them; the current fund
+validator has no harvest (see the first section).
 
 ## Three journeys with the Default validator (2026-12-12)
 
@@ -99,7 +141,7 @@ operator pays installments in this run.
 
 | Lease | Seed | Terms |
 |---|---|---|
-| Pilot 1 (ongoing) | `aed89c7fe9d6545de8a2a912b1103e2683d3e48e514e6b4e4f72c966655fac0e#3` | 1 tUSDM, 25% equity, target 6 tUSDM, 30-day period |
+| Pilot 1 (Default validator) | `aed89c7fe9d6545de8a2a912b1103e2683d3e48e514e6b4e4f72c966655fac0e#3` | 1 tUSDM, 25% equity, target 6 tUSDM, 30-day period |
 | Pilot 2 (to the keys) | `b5cdb7c154236e6bab7480fdd44141ffce63a016a13a766c3583550cf91da6ea#1` | 0.8 tUSDM, 25% equity, target 0.4 tUSDM, 30-day period |
 | Lease D (default) | `701b3f0c204d3b7afe12b195ef2ba5a3c9f63fce17dbb03e67071f81a26e7199#1` | 0.8 tUSDM, 25% equity, target 4 tUSDM, 10-minute period |
 
@@ -112,16 +154,16 @@ operator pays installments in this run.
 | 3 | Installment 2: equity 0.4 / 0.4 | [722a2aa0…1d94](https://preprod.cardanoscan.io/transaction/722a2aa00ac53bfc20a45bf9dd0478a9adf8a7ff8b2cd52e2b616f6638461d94) |
 | 4 | Complete: 0.4 escrow to the fund, lease closed (keys and deed off-chain) | [097f0a8c…0a37](https://preprod.cardanoscan.io/transaction/097f0a8cff182b98a2cff857a2663f880dd7fc01c1e870ce52f82a80f5d90a37) |
 
-Pilot 1 opened in [b5cdb7c1…a6ea](https://preprod.cardanoscan.io/transaction/b5cdb7c154236e6bab7480fdd44141ffce63a016a13a766c3583550cf91da6ea)
+Pilot 1 (Default validator) opened in [b5cdb7c1…a6ea](https://preprod.cardanoscan.io/transaction/b5cdb7c154236e6bab7480fdd44141ffce63a016a13a766c3583550cf91da6ea)
 and paid one installment in [4e1771e1…d93a](https://preprod.cardanoscan.io/transaction/4e1771e185d4ca994c0243987f82ed0d23814b3ab40ea47cd00e85c2e0a6d93a).
 
 ### Investor in and out
 
 | # | Step | Transaction |
 |---|------|-------------|
-| 1 | `fund-status`: 24.3 tUSDM against 20 shares, value per share 1.215 (7 rent UTxOs waiting) | — |
-| 2 | Deposit 5 tUSDM (harvests the 7 rent UTxOs): 4.115226 new shares at 1.215 | [2ab6cb17…1cf8](https://preprod.cardanoscan.io/transaction/2ab6cb1753bc10815dfa16eec8e789288f74183713cae9116f658eb8604b1cf8) |
-| 3 | Withdraw 10 shares: 12.15 tUSDM back to the investor | [3962b9cd…9e14](https://preprod.cardanoscan.io/transaction/3962b9cdbf6dfa8138c2581cba4020c14e23f099a8c74c5fe23ce97d1c1d9e14) |
+| 1 | `fund-status`: 24.3 tUSDM against 20 shares, value per share 1.215 (7 rent UTxOs waiting, old harvest behavior) | — |
+| 2 | Deposit 5 tUSDM (harvests the 7 rent UTxOs, old behavior): 4.115226 new shares at 1.215 | [2ab6cb17…1cf8](https://preprod.cardanoscan.io/transaction/2ab6cb1753bc10815dfa16eec8e789288f74183713cae9116f658eb8604b1cf8) |
+| 3 | Withdraw 10 shares: 12.15 tUSDM to the investor, which in this run is the operator wallet (`INVESTOR_MNEMONIC` was not a separate wallet) | [3962b9cd…9e14](https://preprod.cardanoscan.io/transaction/3962b9cdbf6dfa8138c2581cba4020c14e23f099a8c74c5fe23ce97d1c1d9e14) |
 
 After step 3: 17.15 tUSDM against 14.115226 shares, value per share 1.215.
 

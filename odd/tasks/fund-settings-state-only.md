@@ -15,11 +15,14 @@ Objective: make contracts-library Settings structural on the fund, close the sta
 - S11 Docs: README toolchain/addresses/limits, pilot-1 seed reconciled, investor-wallet claim fixed, web/.env.example, spec/fund.md + spec/rent-to-own.md match validators, no reviewer-aimed phrasing.
 
 ## Tasks
-- T1 S2-S6,S8: Aiken tests RED, then lease.ak + fund.ak GREEN — inline — pending
-- T2 S9: off-chain builders, vitest, Yaci integration — inline — pending
-- T3 S10: devnet proof + blueprint — inline — pending
-- T4 S1,S7,S11: preprod fund + lease, README/spec/docs — inline — pending
+- T1 S2-S6,S8: Aiken tests RED, then lease.ak + fund.ak GREEN — inline — done `0273f1b` (RED: lease 7, fund 9 failing; GREEN 110/110)
+- T2 S9: off-chain builders, vitest, Yaci integration — inline — done `2919fdd` (vitest 56 pass, tsc clean)
+- T3 S10: devnet proof + blueprint — inline — done `0273f1b`/`2919fdd` (devnet 59/59, 0 skipped)
+- T4 S1,S7,S11: preprod fund + lease, README/spec/docs — inline — done (docs commit); web/.env.example blocked by .env* permission
 
 ## Log
 - L1 (2026-12-12, user): full engineering-pass prompt (fund Settings gate, state-only pricing, Pay lower bound, docs, devnet proof). Specs above quote it.
 - L2 Toolchain check: aiken `SettingsDatum { current: Data, next: Option<Data>, next_apply: Option<Int> }` = meshjs `settingsDatumToData` `mConStr0([current, option(next), option(nextApply)])`, Option Some=Constr0/None=Constr1; `SETTINGS_TOKEN_NAME = "73657474696e6773"` ("settings"); `ProtocolSettings` = `mConStr0([Bool])` in off-chain/src/settings.ts. Match: pins kept.
+- L3 Devnet: run 1 failed on Yaci faucet HTTP 500 (parallel top-ups) → topup retry; run 2 `CARDANO_INIT_REQUIRE_DEVNET=1 just test` exit 0, 59 passed, 0 skipped (docs/devnet-log.md).
+- L4 Preprod: fund 2d46…ddeb + lease 6066…57bf; Pay grew state 5→5.75 in one tx; paused deposit and pay rejected; unpause; Pay 2, withdraw 2 shares, Complete → 4.4 / 3 shares. Investor = operator wallet. Tx list in docs/preprod.md.
+- L5 (2026-12-12, user): "Si me parece bine" — keep both pilot-1 seeds with distinct names. "eso del fee creo que podemos ponerlo pero quiero que pase todo esto primeramente" — fee deferred until this pass lands.
