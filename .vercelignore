@@ -1,0 +1,9 @@
+# Never upload local env files or build output with a CLI deploy.
+.env
+.env.*
+**/.env
+**/.env.*
+**/node_modules
+**/.next
+**/.e2e
+**/dist
