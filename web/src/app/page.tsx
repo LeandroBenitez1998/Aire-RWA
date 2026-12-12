@@ -79,10 +79,11 @@ export default function Home() {
   return (
     <main className="flex-1">
       <SiteHeader />
-      <section className="relative isolate flex min-h-svh items-center overflow-hidden bg-[#8cbfe8]">
+      <section className="relative isolate flex min-h-svh items-center overflow-hidden bg-[#3a78b8]">
         <CloudShader
           className="absolute inset-0 -z-10 min-h-0"
-          skyTopColor="#2f6aa8"
+          skyTopColor="#0f3466"
+          skyBottomColor="#3a78b8"
         />
         {/* Soft veil so copy stays legible over bright clouds */}
         <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-[#0b2547]/55 via-[#0b2547]/20 to-transparent" />
