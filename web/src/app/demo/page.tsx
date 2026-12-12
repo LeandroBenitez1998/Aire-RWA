@@ -2,11 +2,12 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Activity, FileText, Sprout, Wallet } from "lucide-react";
+import { Activity, Building2, FileText, Sprout, Wallet } from "lucide-react";
 import { AppSidebar, type NavSection } from "@/components/demo/app-sidebar";
 import { FundPanel } from "@/components/demo/fund-panel";
 import { EscrowPanel } from "@/components/demo/escrow-panel";
 import { InvestorPanel } from "@/components/demo/investor-panel";
+import { PropertiesPanel } from "@/components/demo/properties-panel";
 import { TenantPanel } from "@/components/demo/tenant-panel";
 import { Timeline } from "@/components/demo/timeline";
 import { parseRole, timelineEntries, type Role, type TimelineEntry } from "@/lib/demo-model";
@@ -28,6 +29,7 @@ const SECTIONS: Record<Role, NavSection[]> = {
     { id: "actividad", label: "Actividad", icon: Activity },
   ],
   inversor: [
+    { id: "propiedades", label: "Propiedades", icon: Building2 },
     { id: "inversion", label: "Mi inversión", icon: Wallet },
     { id: "micro", label: "Invertí desde poco", icon: Sprout },
     { id: "actividad", label: "Actividad", icon: Activity },
@@ -38,6 +40,10 @@ const TITLES: Record<string, { title: string; lead: string }> = {
   contrato: {
     title: "Mi contrato",
     lead: "Pagás la cuota desde tu wallet: una parte es alquiler y otra queda en escrow a tu nombre.",
+  },
+  propiedades: {
+    title: "Propiedades",
+    lead: "Las viviendas piloto que financia el Fondo Aire, con su contrato en Cardano.",
   },
   inversion: {
     title: "Mi inversión",
@@ -168,7 +174,7 @@ function DemoPage() {
         <p className="mt-2 max-w-2xl text-muted-foreground">{lead}</p>
 
         <div className="mt-8 space-y-6">
-          {active !== "micro" && status}
+          {active !== "micro" && active !== "propiedades" && status}
 
           {/* Kept mounted so the wallet connection survives role switches. */}
           {leaseLive && (
@@ -193,6 +199,7 @@ function DemoPage() {
             </div>
           )}
 
+          {active === "propiedades" && <PropertiesPanel />}
           {active === "micro" && <FundPanel lease={view ?? null} onTx={setLastTx} />}
           {active === "actividad" && configured && <Timeline entries={entries} error={timelineError} />}
         </div>

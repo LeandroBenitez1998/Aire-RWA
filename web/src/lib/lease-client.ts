@@ -65,9 +65,17 @@ function contract(wallet: BrowserWallet): LeaseContract {
 }
 
 async function enableLace(walletId?: string): Promise<BrowserWallet> {
-  const installed = BrowserWallet.getInstalledWallets();
-  const id = walletId ?? installed.find((w) => w.id.toLowerCase().includes("lace"))?.id;
-  if (id === undefined) throw new Error("No encontramos Lace instalada en este navegador.");
+  // Extensions inject window.cardano asynchronously: give them a second after page load.
+  let installed = BrowserWallet.getInstalledWallets();
+  for (let i = 0; i < 10 && installed.length === 0; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    installed = BrowserWallet.getInstalledWallets();
+  }
+  const id = walletId ?? installed.find((w) => `${w.id} ${w.name}`.toLowerCase().includes("lace"))?.id;
+  if (id === undefined) {
+    const seen = installed.map((w) => w.id).join(", ") || "ninguna";
+    throw new Error(`No encontramos Lace en este navegador (wallets detectadas: ${seen}).`);
+  }
   return BrowserWallet.enable(id);
 }
 
@@ -103,8 +111,7 @@ async function probeChain(): Promise<void> {
 }
 
 /** Lease state read without a wallet; null when the seed is unset or the lease ended. */
-export async function readLease(lease?: LeaseContract): Promise<LeaseView | null> {
-  const seed = leaseSeed();
+export async function readLease(lease?: LeaseContract, seed = leaseSeed()): Promise<LeaseView | null> {
   if (seed === null) return null;
   await probeChain();
   const state = await (lease ?? reader()).findLease(seed);

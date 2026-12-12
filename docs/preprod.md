@@ -67,3 +67,26 @@ What the three leases show: payments in a stablecoin with the rent and equity
 split enforced on chain, escrow releases that can only go to the treasury
 (Complete) or the resident (Exit), and an operator pause that blocks payments
 but never traps the resident's savings.
+
+## Aire fund with two pilot leases (2026-12-12)
+
+The fund (`spec/fund.md`, validator with the minimum first deposit) is the
+treasury of two pilot leases, so every installment pays rent into the fund.
+Resident is the same wallet as above.
+
+- Fund seed: `5e19771f96dd90f18a53e89b5036b9f33060cbc979261145ed589b1021a22803#1`
+- Fund address: `addr_test1wz2ym0qnxwqqdldu769wqh2cuvl02tsdyu6lpwpklcrvkmc2tcj6y`
+- Pilot 1 seed: `0f30fb4a23ac38afa96fc76af0f5e52626bd993ee70dbc498a014868e9c24b61#1` (installment 1 tUSDM, 25% equity, target 6 tUSDM)
+- Pilot 2 seed: `e661f17f5ec5b13aa6c6d0b236591a302679f2c7237d4be262690ecc2018cdd7#1` (installment 0.8 tUSDM, 25% equity, target 4.8 tUSDM)
+
+| # | Step | Transaction |
+|---|------|-------------|
+| 1 | Open the fund | [4f18d99a…75ff](https://preprod.cardanoscan.io/transaction/4f18d99ad4a7b9777cd6ef4fdd20b89ba1dede6f88e0c4df2fcf23ef7d8f75ff) |
+| 2 | Investor deposits 20 tUSDM, gets 20 shares | [0f30fb4a…4b61](https://preprod.cardanoscan.io/transaction/0f30fb4a23ac38afa96fc76af0f5e52626bd993ee70dbc498a014868e9c24b61) |
+| 3 | Open pilot 1, treasury = fund | [e661f17f…cdd7](https://preprod.cardanoscan.io/transaction/e661f17f5ec5b13aa6c6d0b236591a302679f2c7237d4be262690ecc2018cdd7) |
+| 4 | Open pilot 2, treasury = fund | [f7070e86…56ed](https://preprod.cardanoscan.io/transaction/f7070e868320b9a96f850cae3c81c6aa98add2e9fd2bc31cfb36cc1a535156ed) |
+| 5 | Pilot 1 installment: 0.75 tUSDM rent to the fund | [9c622167…f6df](https://preprod.cardanoscan.io/transaction/9c6221679f0472946a8cbf08d143917c0c5d2389b3229ddb542d8d48cb28f6df) |
+| 6 | Pilot 2 installment: 0.6 tUSDM rent to the fund | [aed89c7f…ac0e](https://preprod.cardanoscan.io/transaction/aed89c7fe9d6545de8a2a912b1103e2683d3e48e514e6b4e4f72c966655fac0e) |
+
+After step 6 `fund-status` reads 21.35 tUSDM against 20 shares: value per
+share 1.0675 (+6.75%), with both rent UTxOs waiting to be harvested.
