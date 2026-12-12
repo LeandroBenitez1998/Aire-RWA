@@ -45,6 +45,10 @@ describe("pilot properties", { tags: ["demo"] }, () => {
     await expect(screen.getByRole("heading", "Propiedades", { level: 1 })).toBeVisible();
     await expect(screen.getByRole("button", /Open Piloto 2/)).toBeVisible();
     await screen.getByRole("button", /Open Piloto 1/).tap();
+    // Stepping past the last photo loops instead of closing the property.
+    for (let i = 0; i < 5; i++) await screen.getByRole("button", "Next photo").tap();
+    await expect(screen.getByRole("region", "Piloto 1 · Zona oeste, GBA")).toBeVisible();
+    await screen.getByText("Datos y contrato").tap();
     await expect(screen.getByRole("link", /addr_test1wp3n/)).toBeVisible({ timeout: 30_000 });
     await screen.getByRole("button", "Ver fotos completas").tap();
     await expect(screen.getByRole("dialog", "Fotos de Piloto 1")).toBeVisible();

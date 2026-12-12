@@ -41,8 +41,15 @@ function PilotDetails({
   onPhotos: () => void;
 }) {
   return (
-    <div className="text-sm">
-      <p className="text-white/70">{pilot.description}</p>
+    // Collapsed by default so the panel never covers the photos; native <details> keeps it accessible.
+    <details className="group text-sm">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 select-none">
+        <span>Datos y contrato</span>
+        <span aria-hidden="true" className="transition-transform group-open:rotate-180">
+          ▾
+        </span>
+      </summary>
+      <p className="mt-3 text-white/70">{pilot.description}</p>
       <dl className="mt-3 space-y-2">
         <Row label="Precio de referencia">{usd(pilot.priceUsd)}</Row>
         {typeof lease === "object" && lease !== null && (
@@ -82,7 +89,7 @@ function PilotDetails({
       >
         Ver fotos completas
       </button>
-    </div>
+    </details>
   );
 }
 
@@ -120,6 +127,7 @@ export function PropertiesPanel() {
           ),
         }))}
         title="Propiedades piloto"
+        loop
         className="overflow-hidden rounded-2xl"
         style={
           { "--gallery-preview-height": "min(78svh, 760px)" } as CSSProperties

@@ -23,6 +23,8 @@ export type LiquidGlassHelixCarouselProps = {
   title?: string;
   /** Total tour cycle duration in seconds, before the faster browse-mode landing. */
   duration?: number;
+  /** Aire: keep an open deck looping instead of closing it after the last photo. */
+  loop?: boolean;
   className?: string;
   style?: CSSProperties;
 };
@@ -40,7 +42,7 @@ function DeckCover({ gallery }: { gallery: GalleryDeck }) {
 }
 
 export function LiquidGlassHelixCarousel({
-  galleries, title = "Helix galleries", duration = 20, className, style,
+  galleries, title = "Helix galleries", duration = 20, loop = false, className, style,
 }: LiquidGlassHelixCarouselProps) {
   const decks = useMemo(() => galleries.filter(gallery => gallery.images.length > 0), [galleries]);
   const [session, setSession] = useState< Session | null>(null);
@@ -132,7 +134,7 @@ export function LiquidGlassHelixCarousel({
     {deck && session &&
         <div key={session.index} ref={view} className="lghelix-deck-view">
           <LiquidGlassHelixPlayer duration={duration} images={deck.images} label={deck.label} side={session.index % 2 === 0 ? "left" : "right"}
-            presentation="browse" autoPlay={session.intent === "tour"} wheelNavigation closeAtEnd onComplete={() => close(true)} />
+            presentation="browse" autoPlay={!loop && session.intent === "tour"} wheelNavigation closeAtEnd={!loop} onComplete={loop ? undefined : () => close(true)} />
           <button className="lghelix-deck-back" type="button" onClick={() => close(false)}>
             <span aria-hidden="true">←</span> Back to decks
           </button>
@@ -1009,7 +1011,7 @@ const deckStyles = `
 .lghelix-deck-details {
   position: absolute; z-index: 2;
   top: calc(clamp(12px, 3.4cqw, 42px) + 56px); right: clamp(12px, 3.4cqw, 42px);
-  width: min(340px, calc(100% - 24px)); max-height: calc(100% - 200px); overflow: auto;
+  width: max-content; max-width: min(340px, calc(100% - 24px)); max-height: calc(100% - 200px); overflow: auto;
   padding: 16px 18px; border: 1px solid #ebf5ff3d; border-radius: 18px;
   color: #f4f8fb; background: #0d1218a8; backdrop-filter: blur(14px) saturate(1.3);
 }
