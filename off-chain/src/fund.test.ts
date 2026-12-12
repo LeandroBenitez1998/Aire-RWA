@@ -68,44 +68,46 @@ describe("fund state", () => {
     expect(decodeFundDatum(serializeData(encodeFundDatum(42n), "Mesh"))).toBe(42n);
   });
 
-  it("counts the state plus pending rent as the fund's assets", () => {
+  it("prices against the state alone; other UTxOs at the address are ignored", () => {
     const state = utxo(0, { lovelace: 2_000_000n, [SCRIPTS.fundUnit]: 1n, [UNIT]: 40_000_000n }, 40_000_000n);
-    const rent = utxo(1, { lovelace: 1_200_000n, [UNIT]: 400_000n });
-    const fund = fundStateOf([rent, state], SCRIPTS, TUSDM_PREPROD)!;
+    const stray = utxo(1, { lovelace: 1_200_000n, [UNIT]: 400_000n });
+    const fund = fundStateOf([stray, state], SCRIPTS, TUSDM_PREPROD)!;
     expect(fund.state).toBe(state);
-    expect(fund.foreign).toEqual([rent]);
-    expect(fund.assets).toBe(40_400_000n);
+    expect(fund.assets).toBe(40_000_000n);
     expect(fund.shares).toBe(40_000_000n);
-  });
-
-  it("picks the largest rent UTxOs first and skips ones carrying other tokens", () => {
-    const state = utxo(0, { lovelace: 2_000_000n, [SCRIPTS.fundUnit]: 1n, [UNIT]: 40_000_000n }, 40_000_000n);
-    const spam = Array.from({ length: 25 }, (_, i) => utxo(10 + i, { lovelace: 1_200_000n, [UNIT]: 1n }));
-    const junk = utxo(2, { lovelace: 1_200_000n, [UNIT]: 9_000_000n, ["ab".repeat(28) + "6a756e6b"]: 1n });
-    const rent = utxo(1, { lovelace: 1_200_000n, [UNIT]: 400_000n });
-    const fund = fundStateOf([...spam, junk, state, rent], SCRIPTS, TUSDM_PREPROD)!;
-    expect(fund.foreign[0]).toBe(rent);
-    expect(fund.foreign).not.toContain(junk);
-    expect(fund.foreign).toHaveLength(20);
   });
 
   it("is undefined without the thread NFT", () => {
     expect(fundStateOf([utxo(1, { lovelace: 1n, [UNIT]: 5n })], SCRIPTS, TUSDM_PREPROD)).toBeUndefined();
   });
 
-  it.skipIf(!hasBundledBlueprint())("builds a harvest that spends every rent UTxO and mints nothing", () => {
+  const SETTINGS_UTXO: UTxO = {
+    input: { txHash: "9".repeat(64), outputIndex: 0 },
+    output: { address: SCRIPTS.address, amount: [{ unit: "lovelace", quantity: "2000000" }] },
+  };
+
+  it.skipIf(!hasBundledBlueprint())("builds a deposit that spends only the state and reads Settings", () => {
     const real = new FundContract({
       provider: undefined as never,
       wallet: undefined as never,
       network: "preprod",
       payAsset: TUSDM_PREPROD,
+      settings: { policyId: "1".repeat(56), tokenName: "73657474696e6773", address: SCRIPTS.address },
     }).getScripts({ txHash: "0".repeat(64), outputIndex: 0 });
     const state = utxo(0, { lovelace: 2_000_000n, [real.fundUnit]: 1n, [UNIT]: 40_000_000n }, 40_000_000n, real.address);
-    const rent = utxo(1, { lovelace: 1_200_000n, [UNIT]: 400_000n }, undefined, real.address);
-    const fund = fundStateOf([state, rent], real, TUSDM_PREPROD)!;
-    const labels = updateParts(fund, TUSDM_PREPROD, 0n, fund.assets, 4310).map((p) =>
-      "label" in p ? p.label : undefined,
-    );
-    expect(labels).toEqual(["fundState", "rent0", "fund"]);
+    const stray = utxo(1, { lovelace: 1_200_000n, [UNIT]: 400_000n }, undefined, real.address);
+    const fund = fundStateOf([state, stray], real, TUSDM_PREPROD)!;
+    const parts = updateParts(fund, TUSDM_PREPROD, 10_000_000n, 50_000_000n, 4310, SETTINGS_UTXO) as unknown as {
+      kind: string;
+      label?: string;
+    }[];
+    expect(parts.map((p) => p.label)).toEqual(["fundState", "shares", "settings", "fund"]);
+    expect(parts.find((p) => p.label === "settings")?.kind).toBe("referenceInput");
+  });
+
+  it("refuses a zero-share update: rent arrives through a lease payment", () => {
+    const state = utxo(0, { lovelace: 2_000_000n, [SCRIPTS.fundUnit]: 1n, [UNIT]: 1n }, 1n);
+    const fund = fundStateOf([state], SCRIPTS, TUSDM_PREPROD)!;
+    expect(() => updateParts(fund, TUSDM_PREPROD, 0n, 2n, 4310, SETTINGS_UTXO)).toThrow(/lease payment/);
   });
 });

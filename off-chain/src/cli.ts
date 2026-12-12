@@ -34,7 +34,10 @@ import { FundContract, payoutFor } from "./fund.js";
 //   npx tsx src/cli.ts fund-deposit <fund-seed> <amount> | fund-withdraw <fund-seed> <shares>
 //   npx tsx src/cli.ts fund-status <fund-seed>
 //
-// Fund deposits and withdrawals are signed by INVESTOR_MNEMONIC (else MNEMONIC).
+// Fund deposits and withdrawals are signed by INVESTOR_MNEMONIC (else MNEMONIC)
+// and fail while the protocol is paused. lease-pay / lease-complete on a lease
+// whose treasury is the fund need FUND_SEED (the fund's seed, txhash#index):
+// the same transaction grows the fund state.
 //
 // Lease amounts are base units of PAY_ASSET (ada → lovelace, tusdm → 1e-6 USDM).
 // MNEMONIC is the operator's wallet (it pays fees). Open, complete and exit
@@ -235,9 +238,15 @@ async function connectLease() {
     });
     await resident.init();
   }
+  // A lease whose treasury is the fund pays into the fund state: FUND_SEED names it.
+  const fundSeed = process.env.FUND_SEED?.trim();
+  const fundScript = fundSeed
+    ? new FundContract({ provider, network, wallet, payAsset, settings: settings.ref }).getScripts(parseSeed(fundSeed))
+        .script
+    : undefined;
   const lease = (w: MeshWallet) =>
-    new LeaseContract({ provider, network, wallet: w, settings: settings.ref, payAsset });
-  return { env, wallet, resident, provider, payAsset, lease };
+    new LeaseContract({ provider, network, wallet: w, settings: settings.ref, payAsset, fundScript });
+  return { env, wallet, resident, provider, payAsset, lease, settings, network };
 }
 
 function txLink(env: GiftCardEnv, txHash: string): string {
@@ -322,8 +331,7 @@ async function leaseAct(action: "pay" | "complete" | "exit" | "default", seedTex
 }
 
 async function connectFund() {
-  const { env, wallet, provider, payAsset } = await connectLease();
-  const network = await resolveNetwork(env, provider);
+  const { env, wallet, provider, payAsset, settings, network } = await connectLease();
   const investorWords = process.env.INVESTOR_MNEMONIC?.trim();
   let investor: MeshWallet = wallet;
   if (investorWords) {
@@ -335,7 +343,7 @@ async function connectFund() {
     });
     await investor.init();
   }
-  const fund = (w: MeshWallet) => new FundContract({ provider, network, wallet: w, payAsset });
+  const fund = (w: MeshWallet) => new FundContract({ provider, network, wallet: w, payAsset, settings: settings.ref });
   return { env, wallet, investor, provider, payAsset, fund };
 }
 
@@ -365,7 +373,7 @@ async function fundStatus(seedText: string): Promise<void> {
   );
   const price = state.shares === 0n ? 1 : Number(state.assets) / Number(state.shares);
   console.log(`Fund ${seedText} (${assetLabel(payAsset)})`);
-  console.log(`  assets: ${state.assets} (${state.foreign.length} rent UTxOs to harvest)`);
+  console.log(`  assets: ${state.assets} (in the state UTxO; value sent to the address outside it is stuck)`);
   console.log(`  shares: ${state.shares}  value per share: ${price.toFixed(6)}`);
   console.log(`  investor holds: ${held} shares = ${held === 0n ? 0n : payoutFor(held, state.assets, state.shares)} units`);
   console.log(`  address: ${state.scripts.address}`);

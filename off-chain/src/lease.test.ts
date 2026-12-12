@@ -25,6 +25,7 @@ import {
   type PayAsset,
 } from "./lease.js";
 import { settingsRefFor } from "./settings.js";
+import { FundContract } from "./fund.js";
 
 const bundled = hasBundledBlueprint();
 
@@ -209,10 +210,15 @@ const SETTINGS_UTXO: UTxO = {
 };
 
 const OPEN = { ...DATUM, paid: 0n, equity: 0n };
+// A validity lower bound before DATUM.due.
+const NOW = Number(DATUM.due) - 60_000;
+
+type AnyPart = { kind: string; label?: string; utxo?: UTxO; from?: number; redeemer?: unknown };
+const allParts = (parts: unknown): AnyPart[] => (parts as unknown[]).flat(3) as AnyPart[];
 
 describe.runIf(bundled)("lease transaction parts", () => {
   it("pay keeps lovelace and adds e tUSDM", () => {
-    const parts = payParts(leaseState(TUSDM_PREPROD, OPEN), TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE);
+    const parts = payParts(leaseState(TUSDM_PREPROD, OPEN), TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE, { now: NOW });
     const lease = out(parts, "lease");
     expect(qty(lease, "lovelace")).toBeGreaterThanOrEqual(2_000_000n);
     expect(qty(lease, TUSDM)).toBe(250_000n);
@@ -231,24 +237,24 @@ describe.runIf(bundled)("lease transaction parts", () => {
         },
       },
     };
-    const lease = out(payParts(opened, TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE), "lease");
+    const lease = out(payParts(opened, TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE, { now: NOW }), "lease");
     expect(qty(lease, "lovelace")).toBe(BigInt(minCoin(lease, { coinsPerUtxoSize: COINS_PER_UTXO_SIZE })));
     expect(qty(lease, TUSDM)).toBe(250_000n);
   });
 
   it("pay advances due by one period and keeps the other terms", () => {
-    const lease = out(payParts(leaseState(ADA, OPEN), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE), "lease");
+    const lease = out(payParts(leaseState(ADA, OPEN), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE, { now: NOW }), "lease");
     const next = decodeLeaseDatum(lease.output.plutus_data!.value.hex, 0);
     expect(next).toEqual({ ...OPEN, paid: 1n, equity: 250_000n, due: OPEN.due + OPEN.period });
   });
 
   it("pay adds e lovelace to an ADA escrow", () => {
-    const parts = payParts(leaseState(ADA, OPEN), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE);
+    const parts = payParts(leaseState(ADA, OPEN), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE, { now: NOW });
     expect(qty(out(parts, "lease"), "lovelace")).toBe(2_250_000n);
   });
 
   it("pay sends rent to the exact treasury address with the out-ref tag", () => {
-    const parts = payParts(leaseState(TUSDM_PREPROD, OPEN), TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE);
+    const parts = payParts(leaseState(TUSDM_PREPROD, OPEN), TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE, { now: NOW });
     const rent = out(parts, "rent");
     expect(rent.output.address).toBe(TREASURY);
     expect(qty(rent, TUSDM)).toBe(750_000n);
@@ -258,20 +264,20 @@ describe.runIf(bundled)("lease transaction parts", () => {
 
   it("pay sends equity tokens to the exact resident address", () => {
     const state = leaseState(TUSDM_PREPROD, OPEN);
-    const eq = out(payParts(state, TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE), "equityToResident");
+    const eq = out(payParts(state, TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE, { now: NOW }), "equityToResident");
     expect(eq.output.address).toBe(RESIDENT);
     expect(qty(eq, state.scripts.equityUnit)).toBe(250_000n);
   });
 
   it("pay pads an ADA rent below min-UTxO", () => {
     const small = { ...OPEN, installment: 400_000n };
-    const rent = out(payParts(leaseState(ADA, small), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE), "rent");
+    const rent = out(payParts(leaseState(ADA, small), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE, { now: NOW }), "rent");
     expect(qty(rent, "lovelace")).toBeGreaterThan(300_000n);
   });
 
   it("pay rejects at target", () => {
     const done = { ...DATUM, equity: 500_000n };
-    expect(() => payParts(leaseState(ADA, done), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE)).toThrow(/Equity target reached/);
+    expect(() => payParts(leaseState(ADA, done), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE, { now: NOW })).toThrow(/Equity target reached/);
   });
 
   it("complete rejects below target", () => {
@@ -362,5 +368,76 @@ describe.runIf(bundled)("lease default parts", () => {
     expect(qty(escrow, TUSDM)).toBe(750_000n);
     expect(qty(escrow, "lovelace")).toBe(2_000_000n);
     expect(escrow.output.plutus_data?.value.hex).toBe(serializeData({ alternative: 0, fields: ["1".repeat(64), 0] }, "Mesh"));
+  });
+});
+
+describe.runIf(bundled)("lease pays into a fund treasury", () => {
+  const realFund = new FundContract({
+    provider: undefined as never,
+    wallet: undefined as never,
+    network: "preprod",
+    payAsset: TUSDM_PREPROD,
+    settings: settingsRefFor({ seedUtxo: SEED, authKeyHash: "0".repeat(56), applyDelay: 0 }, 0),
+  }).getScripts(SEED);
+  const FUND_ADDR = realFund.address;
+  const FUND_UNIT = realFund.fundUnit;
+  const fundState = (lovelace: bigint, tusdm?: bigint): UTxO => ({
+    input: { txHash: "7".repeat(64), outputIndex: 2 },
+    output: {
+      address: FUND_ADDR,
+      amount: [
+        { unit: "lovelace", quantity: String(lovelace) },
+        { unit: FUND_UNIT, quantity: "1" },
+        ...(tusdm === undefined ? [] : [{ unit: TUSDM, quantity: String(tusdm) }]),
+      ],
+      // FundDatum { shares: 40 }
+      plutusData: serializeData({ alternative: 0, fields: [40] }, "Mesh"),
+    },
+  });
+  const toFund = { ...OPEN, treasury: FUND_ADDR };
+
+  it("pay rejects a validity start at or after due", () => {
+    expect(() =>
+      payParts(leaseState(ADA, OPEN), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE, { now: Number(OPEN.due) }),
+    ).toThrow(/overdue/);
+  });
+
+  it("pay starts its validity at now", () => {
+    const parts = allParts(payParts(leaseState(ADA, OPEN), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE, { now: NOW }));
+    expect(parts.find((p) => p.kind === "validity")?.from).toBe(NOW);
+  });
+
+  it("pay spends the fund state and grows it by exactly the rent, with no tagged rent output", () => {
+    const fund = { state: fundState(2_000_000n, 40_000_000n), script: realFund.script };
+    const parts = payParts(leaseState(TUSDM_PREPROD, toFund), TUSDM_PREPROD, SETTINGS_UTXO, COINS_PER_UTXO_SIZE, {
+      now: NOW,
+      fund,
+    });
+    expect(allParts(parts).some((p) => p.label === "fundState" && p.kind === "spend")).toBe(true);
+    expect(outputs(parts).some((o) => o.label === "rent")).toBe(false);
+    const grown = out(parts, "fund");
+    expect(grown.output.address).toBe(FUND_ADDR);
+    expect(qty(grown, TUSDM)).toBe(40_750_000n);
+    expect(qty(grown, FUND_UNIT)).toBe(1n);
+    expect(qty(grown, "lovelace")).toBeGreaterThanOrEqual(2_000_000n);
+    expect(grown.output.plutus_data?.value.hex).toBe(fund.state.output.plutusData);
+  });
+
+  it("pay grows an ADA fund's lovelace by exactly the rent", () => {
+    const fund = { state: fundState(10_000_000n), script: realFund.script };
+    const parts = payParts(leaseState(ADA, toFund), ADA, SETTINGS_UTXO, COINS_PER_UTXO_SIZE, { now: NOW, fund });
+    expect(qty(out(parts, "fund"), "lovelace")).toBe(10_750_000n);
+  });
+
+  it("complete grows the fund state by the whole escrow's payment asset", () => {
+    const fund = { state: fundState(2_000_000n, 40_000_000n), script: realFund.script };
+    const d = { ...toFund, equity: 500_000n };
+    const parts = completeParts(leaseState(TUSDM_PREPROD, d), SETTINGS_UTXO, {
+      fund,
+      payAsset: TUSDM_PREPROD,
+      coinsPerUtxoSize: COINS_PER_UTXO_SIZE,
+    });
+    expect(outputs(parts).some((o) => o.label === "escrow")).toBe(false);
+    expect(qty(out(parts, "fund"), TUSDM)).toBe(40_500_000n);
   });
 });

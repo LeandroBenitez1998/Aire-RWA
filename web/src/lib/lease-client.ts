@@ -54,13 +54,18 @@ function chain(): BlockfrostProvider {
   return provider;
 }
 
+const settings = () => settingsRefFor(deployment, 0);
+
 function contract(wallet: BrowserWallet): LeaseContract {
+  // A lease whose treasury is the fund grows the fund state in the same Pay.
+  const seed = fundSeed();
   return new LeaseContract({
     provider: chain(),
     network: "preprod",
     wallet,
-    settings: settingsRefFor(deployment, 0),
+    settings: settings(),
     payAsset: TUSDM_PREPROD,
+    fundScript: seed === null ? undefined : fundContract(wallet).getScripts(seed).script,
   });
 }
 
@@ -185,11 +190,11 @@ export function fundSeed(): SeedUtxo | null {
 }
 
 function fundContract(wallet: BrowserWallet): FundContract {
-  return new FundContract({ provider: chain(), network: "preprod", wallet, payAsset: TUSDM_PREPROD });
+  return new FundContract({ provider: chain(), network: "preprod", wallet, payAsset: TUSDM_PREPROD, settings: settings() });
 }
 
 export type FundView = {
-  /** tUSDM in the fund, rent waiting to be merged included. */
+  /** tUSDM in the fund's state UTxO: every rent payment grows it in the same transaction. */
   assets: bigint;
   shares: bigint;
   /** Fund script address: a lease whose treasury is this pays rent to the fund. */

@@ -10,6 +10,7 @@ import {
   NetworkInput,
   output,
   outputReference,
+  referenceInput,
   resolveScriptHash,
   spend,
   stringToHex,
@@ -18,21 +19,28 @@ import {
   UTxO,
 } from "@meshsdk/core";
 
-import { bundledBlueprint, findValidator, GiftCardProvider, LANGUAGE_VERSION, SeedUtxo } from "./contract.js";
-import { payUnit, type PayAsset } from "./lease.js";
+import {
+  bundledBlueprint,
+  findSettingsUtxo,
+  findValidator,
+  GiftCardProvider,
+  LANGUAGE_VERSION,
+  SeedUtxo,
+  SettingsRef,
+} from "./contract.js";
+import { FUND_TOKEN, payUnit, type PayAsset } from "./lease.js";
 
 // Off-chain bindings for the investor `fund` validator (spec/fund.md,
 // on-chain/validators/fund.ak). Investors deposit the payment asset and get
-// `share` tokens at the pooled price; rent sent by leases to the fund address
-// raises that price; burning shares withdraws a proportional part.
+// `share` tokens at the price of the state UTxO; each lease payment grows that
+// state in its own transaction (see `payParts` in ./lease.ts); burning shares
+// withdraws a proportional part. Deposits and withdrawals read the Settings
+// pause flag.
 
-export const FUND_TOKEN = stringToHex("fund");
+export { FUND_TOKEN };
 export const SHARE_TOKEN = stringToHex("share");
 /** Smallest first deposit the validator accepts (on-chain `min_first_deposit`). */
 export const MIN_FIRST_DEPOSIT = 1_000_000n;
-
-// ponytail: rent UTxOs consumed per tx; more would wait for the next deposit or withdraw.
-const MAX_FOREIGN = 20;
 
 const OPEN = mConStr0([]);
 const SHARES = mConStr1([]);
@@ -47,11 +55,10 @@ export type FundScripts = {
   shareUnit: string;
 };
 
-/** The fund on chain: state UTxO, rent UTxOs waiting to be harvested, and totals. */
+/** The fund on chain: its state UTxO and totals. */
 export type FundState = {
   state: UTxO;
-  foreign: UTxO[];
-  /** Payment asset in the state plus the foreign UTxOs this tx will consume. */
+  /** Payment asset in the state: the pool shares are priced against. */
   assets: bigint;
   shares: bigint;
   scripts: FundScripts;
@@ -86,27 +93,26 @@ function quantityOf(utxo: UTxO, unit: string): bigint {
   return BigInt(utxo.output.amount.find((a) => a.unit === unit)?.quantity ?? "0");
 }
 
-/** Split the fund address's UTxOs into the state and up to MAX_FOREIGN rent UTxOs. Pure. */
+/**
+ * The fund state among the fund address's UTxOs: the one holding the thread
+ * NFT. Anything else at the address is unspendable and not priced. Pure.
+ */
 export function fundStateOf(utxos: UTxO[], scripts: FundScripts, payAsset: PayAsset): FundState | undefined {
   const state = utxos.find((u) => quantityOf(u, scripts.fundUnit) === 1n && u.output.plutusData !== undefined);
   if (state === undefined) return undefined;
-  const unit = payUnit(payAsset);
-  // Largest rent first, and only plain lovelace + payment-asset UTxOs, so dust or
-  // token spam sent to the fund address can't crowd out real rent or bloat the tx.
-  const foreign = utxos
-    .filter((u) => u !== state && quantityOf(u, unit) > 0n)
-    .filter((u) => u.output.amount.every((a) => a.unit === "lovelace" || a.unit === unit))
-    .sort((a, b) => (quantityOf(b, unit) > quantityOf(a, unit) ? 1 : quantityOf(b, unit) < quantityOf(a, unit) ? -1 : 0))
-    .slice(0, MAX_FOREIGN);
-  const assets = [state, ...foreign].reduce((sum, u) => sum + quantityOf(u, unit), 0n);
-  return { state, foreign, assets, shares: decodeFundDatum(state.output.plutusData!), scripts };
+  return {
+    state,
+    assets: quantityOf(state, payUnit(payAsset)),
+    shares: decodeFundDatum(state.output.plutusData!),
+    scripts,
+  };
 }
 
 /**
- * Parts of a deposit (`shareDelta > 0`), withdraw (`< 0`) or harvest (`0`):
- * consume the state and every rent UTxO, mint `shareDelta` shares and write the
- * new state holding `assetsOut`. Minted shares and a withdrawal land in the
- * payer's change. Pure.
+ * Parts of a deposit (`shareDelta > 0`) or withdraw (`< 0`): consume the
+ * state, mint `shareDelta` shares, read Settings (both fail while paused) and
+ * write the new state holding `assetsOut`. Minted shares and a withdrawal land
+ * in the payer's change. Pure.
  */
 export function updateParts(
   fund: FundState,
@@ -114,8 +120,10 @@ export function updateParts(
   shareDelta: bigint,
   assetsOut: bigint,
   coinsPerUtxoSize: number,
+  settingsUtxo: UTxO,
 ) {
-  const { state, foreign, scripts, shares } = fund;
+  if (shareDelta === 0n) throw new Error("a deposit or withdraw moves shares; rent reaches the fund through a lease payment");
+  const { state, scripts, shares } = fund;
   const script = { code: scripts.script, version: LANGUAGE_VERSION };
   const unit = payUnit(payAsset);
   const statePart = (lovelace: bigint) =>
@@ -126,14 +134,12 @@ export function updateParts(
       label: "fund",
     });
   const lovelaceIn = quantityOf(state, "lovelace");
-  // Lovelace never decreases (on-chain drain guard); grow it if min-UTxO needs more.
+  // Lovelace never decreases in a token fund (on-chain drain guard); grow it if min-UTxO needs more.
   const lovelace = unit === "lovelace" ? assetsOut : maxOf(lovelaceIn, minCoin(statePart(lovelaceIn), { coinsPerUtxoSize }));
   return [
     spend.plutus({ utxo: state, script, redeemer: { data: ANY }, label: "fundState" }),
-    ...foreign.map((utxo, i) => spend.plutus({ utxo, script, redeemer: { data: ANY }, label: `rent${i}` })),
-    ...(shareDelta === 0n
-      ? []
-      : [mint.plutus({ script, redeemer: { data: SHARES }, assets: { [SHARE_TOKEN]: shareDelta }, label: "shares" })]),
+    mint.plutus({ script, redeemer: { data: SHARES }, assets: { [SHARE_TOKEN]: shareDelta }, label: "shares" }),
+    referenceInput({ utxo: settingsUtxo, label: "settings" }),
     statePart(lovelace),
   ];
 }
@@ -144,15 +150,19 @@ export type FundContractInput = {
   /** Pays fees, gets change (minted shares, withdrawals), signs. */
   wallet: TxWallet;
   payAsset: PayAsset;
+  /** The Settings instance whose pause flag stops deposits and withdrawals. */
+  settings: SettingsRef;
 };
 
 export class FundContract {
   private readonly provider: GiftCardProvider;
   private readonly wallet: TxWallet;
   private readonly payAsset: PayAsset;
+  private readonly settings: SettingsRef;
   private readonly builder: TxBuilder;
 
   constructor(input: FundContractInput) {
+    this.settings = input.settings;
     this.provider = input.provider;
     this.wallet = input.wallet;
     this.payAsset = input.payAsset;
@@ -170,6 +180,8 @@ export class FundContract {
         outputReference(seed.txHash, seed.outputIndex),
         builtinByteString(this.payAsset.policyId),
         builtinByteString(this.payAsset.assetName),
+        builtinByteString(this.settings.policyId),
+        builtinByteString(this.settings.tokenName),
       ],
       "JSON",
     );
@@ -193,6 +205,14 @@ export class FundContract {
     const fund = await this.read(seed);
     if (fund === undefined) throw new Error(`No fund for seed ${seed.txHash}#${seed.outputIndex}`);
     return fund;
+  }
+
+  private async settingsUtxo(): Promise<UTxO> {
+    const utxo = await findSettingsUtxo(this.provider, this.settings);
+    if (utxo === undefined) {
+      throw new Error(`Settings UTxO not found at ${this.settings.address}. Launch it first (\`just settings-init\`).`);
+    }
+    return utxo;
   }
 
   private async coinsPerUtxoSize(): Promise<number> {
@@ -235,7 +255,14 @@ export class FundContract {
     if (fund.shares === 0n && minted < MIN_FIRST_DEPOSIT) {
       throw new Error("first deposit too small: the fund needs at least 1 unit (1000000 base units) to open");
     }
-    const parts = updateParts(fund, this.payAsset, minted, fund.assets + amount, await this.coinsPerUtxoSize());
+    const parts = updateParts(
+      fund,
+      this.payAsset,
+      minted,
+      fund.assets + amount,
+      await this.coinsPerUtxoSize(),
+      await this.settingsUtxo(),
+    );
     return this.builder.build(parts, { payer: this.wallet });
   };
 
@@ -243,7 +270,14 @@ export class FundContract {
   withdraw = async (seed: SeedUtxo, burn: bigint): Promise<BuiltTx> => {
     const fund = await this.require(seed);
     const payout = payoutFor(burn, fund.assets, fund.shares);
-    const parts = updateParts(fund, this.payAsset, -burn, fund.assets - payout, await this.coinsPerUtxoSize());
+    const parts = updateParts(
+      fund,
+      this.payAsset,
+      -burn,
+      fund.assets - payout,
+      await this.coinsPerUtxoSize(),
+      await this.settingsUtxo(),
+    );
     return this.builder.build(parts, { payer: this.wallet });
   };
 }

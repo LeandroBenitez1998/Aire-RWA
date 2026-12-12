@@ -36,6 +36,7 @@ import {
   SettingsRef,
   bundledBlueprint,
 } from "./contract.js";
+import { chainTime } from "./settings.js";
 
 // Off-chain bindings for the rent-to-own `lease` validator
 // (spec/rent-to-own.md, on-chain/validators/lease.ak). One parameterised
@@ -45,6 +46,8 @@ import {
 
 export const LEASE_TOKEN = stringToHex("lease");
 export const EQUITY_TOKEN = stringToHex("equity");
+/** Asset name of the investor fund's thread NFT (on-chain `aire.fund_name`). */
+export const FUND_TOKEN = stringToHex("fund");
 
 const BPS = 10_000n;
 
@@ -255,7 +258,16 @@ export type LeaseContractInput = {
   settings: SettingsRef;
   /** Installments, rent and escrow are denominated in this asset. */
   payAsset: PayAsset;
+  /**
+   * Compiled, parameterised script of the investor fund (`FundContract.getScripts(seed).script`).
+   * Needed to Pay or Complete a lease whose treasury is that fund's address:
+   * the same transaction spends the fund state and grows it.
+   */
+  fundScript?: string;
 };
+
+/** The fund state a lease grows when its treasury is the fund's script address. */
+export type FundTreasury = { state: UTxO; script: string };
 
 export class LeaseContract {
   private readonly provider: GiftCardProvider;
@@ -264,8 +276,10 @@ export class LeaseContract {
   private readonly payAsset: PayAsset;
   private readonly builder: TxBuilder;
   private readonly networkId: 0 | 1;
+  private readonly fundScript: string | undefined;
 
   constructor(input: LeaseContractInput) {
+    this.fundScript = input.fundScript;
     this.provider = input.provider;
     this.wallet = input.wallet;
     this.settings = input.settings;
@@ -395,9 +409,33 @@ export class LeaseContract {
   pay = async (seed: SeedUtxo): Promise<BuiltTx> => {
     const state = await this.requireLease(seed);
     const { coinsPerUtxoSize } = await this.provider.fetchProtocolParameters(Number.NaN); // NaN = current epoch
-    const parts = payParts(state, this.payAsset, await this.settingsUtxo(), coinsPerUtxoSize);
+    const parts = payParts(state, this.payAsset, await this.settingsUtxo(), coinsPerUtxoSize, {
+      // The chain's time, so the lower bound never starts ahead of the node's slot.
+      now: await chainTime(this.provider),
+      fund: await this.fundTreasury(state.datum.treasury),
+    });
     return this.builder.build(parts, { payer: this.wallet });
   };
+
+  /**
+   * The fund state to grow when `treasury` is a script address, else undefined
+   * (a key treasury gets a tagged output). Throws when the fund script is
+   * missing or is not the treasury's.
+   */
+  private async fundTreasury(treasury: string): Promise<FundTreasury | undefined> {
+    const { scriptHash } = deserializeAddress(treasury);
+    if (!scriptHash) return undefined;
+    if (this.fundScript === undefined) {
+      throw new Error(`The treasury ${treasury} is a script: pass the fund's script (fundScript / FUND_SEED) to pay into it`);
+    }
+    if (resolveScriptHash(this.fundScript, LANGUAGE_VERSION) !== scriptHash) {
+      throw new Error(`fundScript does not hash to the treasury's script ${scriptHash}`);
+    }
+    const unit = scriptHash + FUND_TOKEN;
+    const [state] = await this.provider.fetchAddressUTxOs(treasury, unit);
+    if (state === undefined) throw new Error(`No fund state (${unit}) at ${treasury}`);
+    return { state, script: this.fundScript };
+  }
 
   /**
    * Complete a lease whose equity reached the target: burn the thread NFT and
@@ -406,7 +444,14 @@ export class LeaseContract {
    * the ownership record. Fails while paused.
    */
   complete = async (seed: SeedUtxo): Promise<BuiltTx> => {
-    const parts = completeParts(await this.requireLease(seed), await this.settingsUtxo());
+    const state = await this.requireLease(seed);
+    const fund = await this.fundTreasury(state.datum.treasury);
+    const { coinsPerUtxoSize } = await this.provider.fetchProtocolParameters(Number.NaN);
+    const parts = completeParts(
+      state,
+      await this.settingsUtxo(),
+      fund && { fund, payAsset: this.payAsset, coinsPerUtxoSize },
+    );
     return this.builder.build(parts, { payer: this.wallet });
   };
 
@@ -460,16 +505,59 @@ function leaseScript(scripts: LeaseScripts) {
   return { code: scripts.script, version: LANGUAGE_VERSION };
 }
 
-/** Parts of a `Pay` transaction. */
+// The fund's spend handler ignores its redeemer.
+const FUND_ANY = mConStr0([]);
+
+/**
+ * Spend the fund state and recreate it at the same address, same datum, with
+ * `amount` more of the payment asset: how rent and escrow reach a fund
+ * treasury (spec/fund.md). Lovelace only grows (a larger token quantity can
+ * raise min-UTxO); in an ADA fund the payment asset is the lovelace.
+ */
+function growFundParts(fund: FundTreasury, unit: string, amount: bigint, coinsPerUtxoSize: number) {
+  const value = valueOf(fund.state);
+  const grownValue = { ...value, [unit]: (value[unit] ?? 0n) + amount };
+  const statePart = (v: Record<string, bigint>) =>
+    output({
+      address: fund.state.output.address,
+      value: v,
+      // Same datum byte for byte: shares do not change on this path.
+      datum: { type: "inline", data: { type: "CBOR", content: fund.state.output.plutusData! } },
+      label: "fund",
+    });
+  const lovelace =
+    unit === "lovelace"
+      ? grownValue.lovelace!
+      : maxOf(grownValue.lovelace ?? 0n, minCoin(statePart(grownValue), { coinsPerUtxoSize }));
+  return [
+    spend.plutus({
+      utxo: fund.state,
+      script: { code: fund.script, version: LANGUAGE_VERSION },
+      redeemer: { data: FUND_ANY },
+      label: "fundState",
+    }),
+    statePart({ ...grownValue, lovelace }),
+  ];
+}
+
+/**
+ * Parts of a `Pay` transaction. `now` (POSIX ms) is the validity lower bound
+ * and must be before `due`. With `fund`, the treasury is the fund's script:
+ * the rent grows its state in this same transaction.
+ */
 export function payParts(
   state: LeaseState,
   payAsset: PayAsset,
   settingsUtxo: UTxO,
   coinsPerUtxoSize: number,
+  { now, fund }: { now: number; fund?: FundTreasury },
 ) {
   const { utxo, datum, scripts } = state;
   if (datum.equity >= datum.equityTarget) {
     throw new Error("Equity target reached: complete the lease instead of paying");
+  }
+  if (BigInt(now) >= datum.due) {
+    throw new Error(`Installment overdue since ${new Date(Number(datum.due)).toISOString()}: Pay is closed, only Default`);
   }
   const e = equityShare(datum);
   const rent = datum.installment - e;
@@ -516,13 +604,21 @@ export function payParts(
     }),
     referenceInput({ utxo: settingsUtxo, label: "settings" }),
     leaseOutput,
-    rentOutput,
+    ...(fund === undefined ? [rentOutput] : growFundParts(fund, unit, rent, coinsPerUtxoSize)),
     output({ address: datum.resident, value: { [scripts.equityUnit]: e }, label: "equityToResident" }),
+    validity({ from: now }),
   ];
 }
 
-/** Parts of a `Complete` transaction. */
-export function completeParts(state: LeaseState, settingsUtxo: UTxO) {
+/**
+ * Parts of a `Complete` transaction. With `treasury`, the escrow's payment
+ * asset grows the fund state; a token lease's min-ADA returns to the payer.
+ */
+export function completeParts(
+  state: LeaseState,
+  settingsUtxo: UTxO,
+  treasury?: { fund: FundTreasury; payAsset: PayAsset; coinsPerUtxoSize: number },
+) {
   const { utxo, datum, scripts } = state;
   if (datum.equity < datum.equityTarget) {
     throw new Error(`Equity ${datum.equity} has not reached the target ${datum.equityTarget}`);
@@ -536,7 +632,14 @@ export function completeParts(state: LeaseState, settingsUtxo: UTxO) {
       label: "burnLease",
     }),
     referenceInput({ utxo: settingsUtxo, label: "settings" }),
-    output({ address: datum.treasury, value: escrowOf(state), datum: tagOf(state), label: "escrow" }),
+    ...(treasury === undefined
+      ? [output({ address: datum.treasury, value: escrowOf(state), datum: tagOf(state), label: "escrow" })]
+      : growFundParts(
+          treasury.fund,
+          payUnit(treasury.payAsset),
+          quantityOf(utxo, payUnit(treasury.payAsset)),
+          treasury.coinsPerUtxoSize,
+        )),
     signersOf(datum),
   ];
 }
