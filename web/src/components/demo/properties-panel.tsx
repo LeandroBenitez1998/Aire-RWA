@@ -79,7 +79,7 @@ function PilotDetails({
       {lease === null &&
         (pilot.completedTx ? (
           <p className="mt-3">
-            Completado · llave entregada.{" "}
+            Completado · meta de ahorro alcanzada. Llave y escritura: fuera de la cadena.{" "}
             <a
               className="underline"
               href={scanUrl("transaction", pilot.completedTx)}
