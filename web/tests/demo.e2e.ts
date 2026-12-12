@@ -62,3 +62,17 @@ describe("chain proxy", { tags: ["security"] }, () => {
     await expect(screen.getByText(/endpoint not allowed/)).toBeVisible();
   });
 });
+
+describe("journeys", { tags: ["demo", "journeys"] }, () => {
+  test("shows the three end-to-end journeys with their steps", async ({ app, screen }) => {
+    await app.open("/demo?rol=inversor");
+    await screen.getByRole("button", "Recorridos").tap();
+    await expect(screen.getByRole("heading", "Recorridos", { level: 1 })).toBeVisible();
+    await expect(screen.getByRole("region", "Inversor: invierte y retira")).toBeVisible();
+    await expect(screen.getByRole("region", "Inquilino: de la cuota a la llave")).toBeVisible();
+    await expect(screen.getByRole("region", "Inquilino: deja de pagar")).toBeVisible();
+    await expect(screen.getByText("Retira 10 cuotapartes")).toBeVisible();
+    await expect(screen.getByText("Entrega de llave y escritura")).toBeVisible();
+    await expect(screen.getByText("Cierre por impago")).toBeVisible();
+  });
+});

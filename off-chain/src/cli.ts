@@ -28,8 +28,8 @@ import { FundContract, payoutFor } from "./fund.js";
 //   npx tsx src/cli.ts pause | unpause         # propose + apply the pause flag
 //   npx tsx src/cli.ts create <name> <lovelace>
 //   npx tsx src/cli.ts redeem <createTxHash>
-//   npx tsx src/cli.ts lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target>
-//   npx tsx src/cli.ts lease-pay | lease-complete | lease-exit | lease-status <txhash#index>
+//   npx tsx src/cli.ts lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target> [period-ms]
+//   npx tsx src/cli.ts lease-pay | lease-complete | lease-exit | lease-default | lease-status <txhash#index>
 //   npx tsx src/cli.ts fund-open
 //   npx tsx src/cli.ts fund-deposit <fund-seed> <amount> | fund-withdraw <fund-seed> <shares>
 //   npx tsx src/cli.ts fund-status <fund-seed>
@@ -255,10 +255,12 @@ function bigintArg(name: string, text: string | undefined): bigint {
   return BigInt(text);
 }
 
+const THIRTY_DAYS_MS = 30n * 24n * 60n * 60n * 1000n;
+
 async function leaseOpen(args: string[]): Promise<void> {
-  const [residentAddress, treasuryAddress, installment, bps, target] = args;
+  const [residentAddress, treasuryAddress, installment, bps, target, period] = args;
   if (residentAddress === undefined || treasuryAddress === undefined) {
-    throw new Error("usage: lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target>");
+    throw new Error("usage: lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target> [period-ms]");
   }
   const { env, wallet, resident, provider, payAsset, lease } = await connectLease();
   const operatorAddress = await wallet.getChangeAddress();
@@ -274,6 +276,7 @@ async function leaseOpen(args: string[]): Promise<void> {
     installment: bigintArg("installment", installment),
     equityBps: bigintArg("equity-bps", bps),
     equityTarget: bigintArg("target", target),
+    period: period === undefined ? THIRTY_DAYS_MS : bigintArg("period-ms", period),
   });
   await built.sign({ signers });
   await built.submit();
@@ -295,16 +298,17 @@ async function leaseStatus(seedText: string): Promise<void> {
   console.log(`  installment: ${d.installment}  equity share: ${d.equityBps} bps`);
   console.log(`  paid: ${d.paid} installments`);
   console.log(`  equity: ${d.equity} / ${d.equityTarget}`);
+  console.log(`  next installment due: ${new Date(Number(d.due)).toISOString()} (period ${d.period} ms)`);
   console.log(`  escrow: ${state.scripts.address}`);
 }
 
-async function leaseAct(action: "pay" | "complete" | "exit", seedText: string): Promise<void> {
+async function leaseAct(action: "pay" | "complete" | "exit" | "default", seedText: string): Promise<void> {
   const seed = parseSeed(seedText);
   const { env, wallet, resident, provider, lease } = await connectLease();
   // Exit is the resident's own move: their wallet pays and must hold the equity tokens.
   const payer = action === "exit" ? (resident ?? wallet) : wallet;
   const signers = action === "complete" && resident ? [wallet, resident] : [payer];
-  if (action !== "pay") {
+  if (action === "complete" || action === "exit") {
     const state = await lease(payer).findLease(seed);
     if (state === undefined) throw new Error(`No open lease for seed ${seedText}`);
     requireSigner(state.datum.resident, await Promise.all(signers.map((w) => w.getChangeAddress())), "The resident");
@@ -419,9 +423,10 @@ async function main(): Promise<void> {
     case "lease-pay":
     case "lease-complete":
     case "lease-exit":
+    case "lease-default":
       if (args[0] === undefined) throw new Error(`usage: ${command} <txhash#index>`);
       if (command === "lease-status") await leaseStatus(args[0]);
-      else await leaseAct(command.slice("lease-".length) as "pay" | "complete" | "exit", args[0]);
+      else await leaseAct(command.slice("lease-".length) as "pay" | "complete" | "exit" | "default", args[0]);
       break;
     case "fund-open":
       await fundOpen();
@@ -439,7 +444,7 @@ async function main(): Promise<void> {
       throw new Error(
         `Unknown command "${command}". ` +
           "Use: status | settings-init | pause | unpause | create | redeem | " +
-          "lease-open | lease-pay | lease-complete | lease-exit | lease-status | " +
+          "lease-open | lease-pay | lease-complete | lease-exit | lease-default | lease-status | " +
           "fund-open | fund-deposit | fund-withdraw | fund-status",
       );
   }

@@ -22,7 +22,7 @@ export function SplitBar({ rent, share, pulse }: { rent: bigint; share: bigint; 
       </div>
       <div className="mt-2 flex justify-between gap-3 text-xs">
         <span>
-          <span className="font-medium">{formatTusdm(rent)}</span> alquiler → inversor
+          <span className="font-medium">{formatTusdm(rent)}</span> alquiler → fondo
         </span>
         <span className="text-right">
           <span className="font-medium">{formatTusdm(share)}</span> ahorro → escrow

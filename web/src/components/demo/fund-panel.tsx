@@ -123,7 +123,7 @@ export function FundPanel({ lease, onTx }: { lease: LeaseView | null; onTx: (has
           </div>
           <div className="flex justify-between">
             <dt className="text-muted-foreground">Rendimiento por cuota</dt>
-            <dd>{yieldNow ? `${pct(yieldNow.perInstallment)} · ≈${pct(yieldNow.annual)} anual` : "—"}</dd>
+            <dd>{yieldNow ? pct(yieldNow.perInstallment) : "—"}</dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-muted-foreground">Contrato del fondo</dt>

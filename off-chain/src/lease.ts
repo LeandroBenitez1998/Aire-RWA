@@ -7,6 +7,7 @@ import {
   guard,
   mConStr0,
   mConStr1,
+  mConStr,
   mConStr2,
   mint,
   NetworkInput,
@@ -22,6 +23,7 @@ import {
   UTxO,
   minCoin,
   toMeshUtxo,
+  validity,
 } from "@meshsdk/core";
 import type { Data, PubKeyAddress, ScriptAddress } from "@meshsdk/core";
 
@@ -94,10 +96,14 @@ export type LeaseDatum = {
   equityTarget: bigint;
   paid: bigint;
   equity: bigint;
+  /** Milliseconds between installments. */
+  period: bigint;
+  /** POSIX ms by which the next installment is due; after it the operator may Default. */
+  due: bigint;
 };
 
-/** The fixed terms chosen at Open; `paid` and `equity` start at zero. */
-export type LeaseTerms = Pick<LeaseDatum, "installment" | "equityBps" | "equityTarget">;
+/** The fixed terms chosen at Open; `paid` and `equity` start at zero, `due` at open + `period`. */
+export type LeaseTerms = Pick<LeaseDatum, "installment" | "equityBps" | "equityTarget" | "period">;
 
 export type LeaseScripts = {
   script: string;
@@ -119,6 +125,7 @@ const SETTLE = mConStr1([]);
 const PAY = mConStr0([]);
 const COMPLETE = mConStr1([]);
 const EXIT = mConStr2([]);
+const DEFAULT = mConStr(3, []);
 
 /** Equity share of one installment, as `equity_share` computes it on chain. */
 export function equityShare(d: Pick<LeaseDatum, "installment" | "equityBps">): bigint {
@@ -148,6 +155,7 @@ export function validateTerms(t: OpenLeaseInput): void {
     throw new Error("equityBps must be between 1 and 9999");
   }
   if (t.equityTarget <= 0n) throw new Error("equityTarget must be > 0 units");
+  if (t.period <= 0n) throw new Error("period must be > 0 ms");
   if (equityShare(t) <= 0n) {
     throw new Error("equity share of one installment rounds to 0: raise installment or equityBps");
   }
@@ -175,6 +183,8 @@ export function encodeLeaseDatum(d: LeaseDatum): Data {
     d.equityTarget,
     d.paid,
     d.equity,
+    d.period,
+    d.due,
   ]);
 }
 
@@ -182,7 +192,7 @@ type DatumField = { bytes?: string; int?: number | bigint };
 
 export function decodeLeaseDatum(cbor: string, networkId: 0 | 1): LeaseDatum {
   const { fields } = deserializeDatum<{ fields: DatumField[] }>(cbor);
-  if (fields?.length !== 8) throw new Error("not a LeaseDatum");
+  if (fields?.length !== 10) throw new Error("not a LeaseDatum");
   const bytes = (i: number): string => {
     const b = fields[i]!.bytes;
     if (b === undefined) throw new Error(`LeaseDatum field ${i} is not bytes`);
@@ -204,6 +214,8 @@ export function decodeLeaseDatum(cbor: string, networkId: 0 | 1): LeaseDatum {
     equityTarget: int(5),
     paid: int(6),
     equity: int(7),
+    period: int(8),
+    due: int(9),
   };
 }
 
@@ -348,6 +360,8 @@ export class LeaseContract {
       equityTarget: input.equityTarget,
       paid: 0n,
       equity: 0n,
+      period: input.period,
+      due: BigInt(Date.now()) + input.period,
     };
 
     const built = await this.builder.build(
@@ -408,6 +422,17 @@ export class LeaseContract {
     const held = utxos.reduce((sum, u) => sum + quantityOf(toMeshUtxo(u), state.scripts.equityUnit), 0n);
     return this.builder.build(exitParts(state, held), { payer: this.wallet });
   };
+
+  /**
+   * Close a lease whose installment is overdue: burn the thread NFT and send
+   * the escrow back to the resident. The operator signs; works while paused.
+   * The equity tokens stay with the resident as the record of what was paid.
+   */
+  default = async (seed: SeedUtxo): Promise<BuiltTx> => {
+    return this.builder.build(defaultParts(await this.requireLease(seed), Date.now()), {
+      payer: this.wallet,
+    });
+  };
 }
 
 // ------------------------- transaction parts (pure) ---------------------------
@@ -449,7 +474,12 @@ export function payParts(
   const e = equityShare(datum);
   const rent = datum.installment - e;
   const unit = payUnit(payAsset);
-  const next: LeaseDatum = { ...datum, paid: datum.paid + 1n, equity: datum.equity + e };
+  const next: LeaseDatum = {
+    ...datum,
+    paid: datum.paid + 1n,
+    equity: datum.equity + e,
+    due: datum.due + datum.period,
+  };
   const before = valueOf(utxo);
   const tag = tagOf(state);
   const rentPart = (lovelace?: bigint) =>
@@ -526,6 +556,30 @@ export function exitParts(state: LeaseState, held: bigint) {
     mint.plutus({ script: leaseScript(scripts), redeemer: { data: SETTLE }, assets, label: "burn" }),
     output({ address: datum.resident, value: escrowOf(state), datum: tagOf(state), label: "escrow" }),
     guard.pubKey({ keyHash: keyHashOf(datum.resident) }),
+  ];
+}
+
+// One slot: the validity start is rounded down to a slot, so it must still land after `due`.
+const SLOT_MS = 1_000;
+
+/** Parts of a `Default` transaction; `now` is the current POSIX time in ms. */
+export function defaultParts(state: LeaseState, now: number) {
+  const { utxo, datum, scripts } = state;
+  const from = Number(datum.due) + SLOT_MS;
+  if (now < from) {
+    throw new Error(`Installment not overdue yet: Default is possible after ${new Date(from).toISOString()}`);
+  }
+  return [
+    spend.plutus({ utxo, script: leaseScript(scripts), redeemer: { data: DEFAULT }, label: "lease" }),
+    mint.plutus({
+      script: leaseScript(scripts),
+      redeemer: { data: SETTLE },
+      assets: { [LEASE_TOKEN]: -1n },
+      label: "burnLease",
+    }),
+    output({ address: datum.resident, value: escrowOf(state), datum: tagOf(state), label: "escrow" }),
+    validity({ from }),
+    guard.pubKey({ keyHash: datum.operator }),
   ];
 }
 

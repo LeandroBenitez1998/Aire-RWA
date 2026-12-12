@@ -1,6 +1,7 @@
 use aiken/collection/dict
 use aiken/collection/list
 use aiken/crypto.{VerificationKeyHash}
+use aiken/interval.{Finite, Interval, IntervalBound}
 use aiken/primitive/bytearray
 use cardano/address.{Address, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId, add, from_asset, from_lovelace}
@@ -26,6 +27,11 @@ pub type LeaseDatum {
   equity_target: Int,
   paid: Int,
   equity: Int,
+  /// Milliseconds between installments.
+  period: Int,
+  /// POSIX ms by which the next installment is due (grace included); after
+  /// it the operator may `Default`.
+  due: Int,
 }
 
 pub type MintAction {
@@ -37,6 +43,7 @@ pub type SpendAction {
   Pay
   Complete
   Exit
+  Default
 }
 
 const lease_name = "lease"
@@ -71,6 +78,8 @@ fn valid_terms(d: LeaseDatum) -> Bool {
     d.equity_bps < 10000,
     d.equity_target > 0,
     equity_share(d) > 0,
+    d.period > 0,
+    d.due > 0,
   }
 }
 
@@ -222,7 +231,12 @@ validator lease(
           pay_policy == "" || assets.lovelace_of(cont.value) >= assets.lovelace_of(
             own.output.value,
           ),
-          next == LeaseDatum { ..d, paid: d.paid + 1, equity: d.equity + e },
+          next == LeaseDatum {
+            ..d,
+            paid: d.paid + 1,
+            equity: d.equity + e,
+            due: d.due + d.period,
+          },
           delivers(d.treasury, d.installment - e),
           to_resident >= held + e,
         }
@@ -245,6 +259,23 @@ validator lease(
         and {
           signed(tx, resident_key(d)),
           minted(tx, policy_id) == burn,
+          delivers(d.resident, paid_in(own.output)),
+        }
+      }
+      // Missed installment: the operator closes the lease and the savings go
+      // back to the resident. Never gated by pause (invariant 5). Equity tokens
+      // stay with the resident as the record of what was paid.
+      Default -> {
+        expect  
+            Interval {
+              lower_bound: IntervalBound { bound_type: Finite(now), .. },
+              ..
+            }
+          = tx.validity_range
+        and {
+          now > d.due,
+          signed(tx, d.operator),
+          minted(tx, policy_id) == [Pair(lease_name, -1)],
           delivers(d.resident, paid_in(own.output)),
         }
       }
@@ -291,6 +322,8 @@ fn terms(paid: Int, equity: Int) -> LeaseDatum {
     equity_target: 500_000,
     paid,
     equity,
+    period: 1_000,
+    due: 10_000,
   }
 }
 
@@ -387,7 +420,12 @@ fn pay_tx(pay: (PolicyId, AssetName), d: LeaseDatum) -> Transaction {
     outputs: [
       lease_output(
         pay,
-        LeaseDatum { ..d, paid: d.paid + 1, equity: d.equity + 250_000 },
+        LeaseDatum {
+          ..d,
+          paid: d.paid + 1,
+          equity: d.equity + 250_000,
+          due: d.due + d.period,
+        },
       ),
       Output {
         ..key_output(treasury, pay_value(pay, 750_000)),
@@ -642,7 +680,7 @@ test pay_succeeds_to_script_treasury() {
   let tx = pay_tx(ada, d)
   expect [cont, _, _] = tx.outputs
   let tx = rent_to(tx, fund)
-  let next = LeaseDatum { ..d, paid: 1, equity: 250_000 }
+  let next = LeaseDatum { ..d, paid: 1, equity: 250_000, due: d.due + d.period }
   let fixed = Transaction {
     ..tx,
     outputs: [lease_output(ada, next), ..list.drop(tx.outputs, 1)],
@@ -843,4 +881,98 @@ test open_fails_with_prefunded_tusdm() fail {
     value: out.value |> add(tusdm_policy, "tUSDM", 1),
   }
   run_mint(tusdm, Open, Transaction { ..tx, outputs: [prefunded] })
+}
+
+// ---- Default ----
+
+// Default after `due`: operator signs, NFT burned, escrow back to the resident.
+fn default_tx(d: LeaseDatum, from: Int) -> Transaction {
+  Transaction {
+    ..settle_tx(d, from_asset(policy, lease_name, -1), resident),
+    extra_signatories: [operator],
+    validity_range: interval.after(from),
+  }
+}
+
+test default_succeeds_after_due() {
+  let d = terms(1, 250_000)
+  let tx = default_tx(d, d.due + 1)
+  run_mint(ada, Settle, tx) && run_spend(ada, d, Default, tx)
+}
+
+test default_succeeds_while_paused() {
+  let d = terms(1, 250_000)
+  run_spend(ada, d, Default, default_tx(d, d.due + 1) |> with_settings(True))
+}
+
+test default_fails_at_due() fail {
+  let d = terms(1, 250_000)
+  run_spend(ada, d, Default, default_tx(d, d.due))
+}
+
+test default_fails_without_lower_bound() fail {
+  let d = terms(1, 250_000)
+  run_spend(
+    ada,
+    d,
+    Default,
+    Transaction {
+      ..default_tx(d, d.due + 1),
+      validity_range: interval.everything,
+    },
+  )
+}
+
+test default_fails_without_operator_signature() fail {
+  let d = terms(1, 250_000)
+  run_spend(
+    ada,
+    d,
+    Default,
+    Transaction {
+      ..default_tx(d, d.due + 1),
+      extra_signatories: [resident_vkh],
+    },
+  )
+}
+
+test default_fails_escrow_to_treasury() fail {
+  let d = terms(1, 250_000)
+  run_spend(
+    ada,
+    d,
+    Default,
+    Transaction {
+      ..settle_tx(d, from_asset(policy, lease_name, -1), treasury),
+      extra_signatories: [operator],
+      validity_range: interval.after(d.due + 1),
+    },
+  )
+}
+
+test default_fails_without_burning_nft() fail {
+  let d = terms(1, 250_000)
+  run_spend(
+    ada,
+    d,
+    Default,
+    Transaction { ..default_tx(d, d.due + 1), mint: assets.zero },
+  )
+}
+
+test pay_fails_without_advancing_due() fail {
+  let tx = pay_tx(ada, terms(0, 0))
+  expect [cont, rent, eq] = tx.outputs
+  let stale_raw: Data = LeaseDatum { ..terms(0, 0), paid: 1, equity: 250_000 }
+  let stale = Output { ..cont, datum: InlineDatum(stale_raw) }
+  run_spend(
+    ada,
+    terms(0, 0),
+    Pay,
+    Transaction { ..tx, outputs: [stale, rent, eq] },
+  )
+}
+
+test open_fails_with_zero_period() fail {
+  run_mint(ada, Open, open_tx(LeaseDatum { ..terms(0, 0), period: 0 }))
 }

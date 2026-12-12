@@ -116,15 +116,19 @@ just -f web/Justfile dev    # http://localhost:3000, the payment flow is on /dem
 ### Lease from the command line
 
 ```bash
-just -f off-chain/Justfile lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target>
+just -f off-chain/Justfile lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target> [period-ms]
 just -f off-chain/Justfile lease-pay <seed>
 just -f off-chain/Justfile lease-status <seed>
 just -f off-chain/Justfile lease-complete <seed>
 just -f off-chain/Justfile lease-exit <seed>
+just -f off-chain/Justfile lease-default <seed>
 ```
 
 Amounts are base units of the payment asset (millionths of a tUSDM, or
 lovelace). `lease-open` prints the seed (`txhash#index`) that names the lease.
+`period-ms` is the time between installments (default 30 days); once an
+installment is overdue the operator can `lease-default`, which closes the lease
+and returns the savings to the resident.
 tUSDM for preprod comes from the faucet at tusdm.moneta.global.
 
 ## Configuration
