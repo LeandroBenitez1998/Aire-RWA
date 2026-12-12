@@ -28,6 +28,8 @@ import { payUnit, type PayAsset } from "./lease.js";
 
 export const FUND_TOKEN = stringToHex("fund");
 export const SHARE_TOKEN = stringToHex("share");
+/** Smallest first deposit the validator accepts (on-chain `min_first_deposit`). */
+export const MIN_FIRST_DEPOSIT = 1_000_000n;
 
 // ponytail: rent UTxOs consumed per tx; more would wait for the next deposit or withdraw.
 const MAX_FOREIGN = 20;
@@ -89,7 +91,13 @@ export function fundStateOf(utxos: UTxO[], scripts: FundScripts, payAsset: PayAs
   const state = utxos.find((u) => quantityOf(u, scripts.fundUnit) === 1n && u.output.plutusData !== undefined);
   if (state === undefined) return undefined;
   const unit = payUnit(payAsset);
-  const foreign = utxos.filter((u) => u !== state && quantityOf(u, unit) > 0n).slice(0, MAX_FOREIGN);
+  // Largest rent first, and only plain lovelace + payment-asset UTxOs, so dust or
+  // token spam sent to the fund address can't crowd out real rent or bloat the tx.
+  const foreign = utxos
+    .filter((u) => u !== state && quantityOf(u, unit) > 0n)
+    .filter((u) => u.output.amount.every((a) => a.unit === "lovelace" || a.unit === unit))
+    .sort((a, b) => (quantityOf(b, unit) > quantityOf(a, unit) ? 1 : quantityOf(b, unit) < quantityOf(a, unit) ? -1 : 0))
+    .slice(0, MAX_FOREIGN);
   const assets = [state, ...foreign].reduce((sum, u) => sum + quantityOf(u, unit), 0n);
   return { state, foreign, assets, shares: decodeFundDatum(state.output.plutusData!), scripts };
 }
@@ -224,6 +232,9 @@ export class FundContract {
     const fund = await this.require(seed);
     const minted = sharesFor(amount, fund.assets, fund.shares);
     if (minted <= 0n) throw new Error("deposit too small: it would mint 0 shares");
+    if (fund.shares === 0n && minted < MIN_FIRST_DEPOSIT) {
+      throw new Error("first deposit too small: the fund needs at least 1 unit (1000000 base units) to open");
+    }
     const parts = updateParts(fund, this.payAsset, minted, fund.assets + amount, await this.coinsPerUtxoSize());
     return this.builder.build(parts, { payer: this.wallet });
   };

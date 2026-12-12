@@ -78,6 +78,17 @@ describe("fund state", () => {
     expect(fund.shares).toBe(40_000_000n);
   });
 
+  it("picks the largest rent UTxOs first and skips ones carrying other tokens", () => {
+    const state = utxo(0, { lovelace: 2_000_000n, [SCRIPTS.fundUnit]: 1n, [UNIT]: 40_000_000n }, 40_000_000n);
+    const spam = Array.from({ length: 25 }, (_, i) => utxo(10 + i, { lovelace: 1_200_000n, [UNIT]: 1n }));
+    const junk = utxo(2, { lovelace: 1_200_000n, [UNIT]: 9_000_000n, ["ab".repeat(28) + "6a756e6b"]: 1n });
+    const rent = utxo(1, { lovelace: 1_200_000n, [UNIT]: 400_000n });
+    const fund = fundStateOf([...spam, junk, state, rent], SCRIPTS, TUSDM_PREPROD)!;
+    expect(fund.foreign[0]).toBe(rent);
+    expect(fund.foreign).not.toContain(junk);
+    expect(fund.foreign).toHaveLength(20);
+  });
+
   it("is undefined without the thread NFT", () => {
     expect(fundStateOf([utxo(1, { lovelace: 1n, [UNIT]: 5n })], SCRIPTS, TUSDM_PREPROD)).toBeUndefined();
   });
