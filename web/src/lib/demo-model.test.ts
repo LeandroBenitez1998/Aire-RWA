@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installmentsLeft, installmentsLeftText, splitPercent, timelineEntries } from "./demo-model.ts";
+import { fundYield, installmentsLeft, installmentsLeftText, parseRole, sharePrice, splitPercent, timelineEntries } from "./demo-model.ts";
 
 test("installmentsLeft counts the remaining installments", () => {
   assert.equal(installmentsLeft({ equity: 0n, target: 50_000_000n, share: 2_500_000n }), 20);
@@ -44,4 +44,27 @@ test("installmentsLeftText reads naturally for every count", () => {
   assert.equal(installmentsLeftText(0), "Llegaste a la meta de participación.");
   assert.equal(installmentsLeftText(1), "Te falta 1 cuota para llegar a la meta de participación.");
   assert.equal(installmentsLeftText(20), "Te faltan 20 cuotas para llegar a la meta de participación.");
+});
+
+test("parseRole reads the two known roles", () => {
+  assert.equal(parseRole("inquilino"), "inquilino");
+  assert.equal(parseRole("inversor"), "inversor");
+});
+
+test("parseRole falls back to the tenant for missing or unknown values", () => {
+  assert.equal(parseRole(null), "inquilino");
+  assert.equal(parseRole("admin"), "inquilino");
+});
+
+test("fundYield: one 0,40 rent on a 40 tUSDM fund is 1% per installment, ~12% a year", () => {
+  assert.deepEqual(fundYield(400_000n, 40_000_000n), { perInstallment: 0.01, annual: 0.12 });
+});
+
+test("fundYield: an empty fund has no yield", () => {
+  assert.equal(fundYield(400_000n, 0n), null);
+});
+
+test("sharePrice: assets per share, 1 before the first deposit", () => {
+  assert.equal(sharePrice(40_400_000n, 40_000_000n), 1.01);
+  assert.equal(sharePrice(0n, 0n), 1);
 });

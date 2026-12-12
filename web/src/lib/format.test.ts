@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chainStatusMessage, formatTusdm, friendlyError, scanUrl, shortAddress } from "./format.ts";
+import { chainStatusMessage, formatTusdm, friendlyError, parseTusdm, scanUrl, shortAddress } from "./format.ts";
 
 test("formatTusdm shows base units as tUSDM with two decimals", () => {
   assert.equal(formatTusdm(10_000_000n), "10,00 tUSDM");
@@ -54,4 +54,14 @@ test("scanUrl links preprod Cardanoscan pages", () => {
 
 test("shortAddress keeps the head and tail", () => {
   assert.equal(shortAddress("addr_test1qp7geqhelcswnkf0t4wr988q40cug"), "addr_test1qp7g…88q40cug");
+});
+
+test("parseTusdm reads a typed amount as base units, comma or dot", () => {
+  assert.equal(parseTusdm("10"), 10_000_000n);
+  assert.equal(parseTusdm("0,5"), 500_000n);
+  assert.equal(parseTusdm(" 1.25 "), 1_250_000n);
+});
+
+test("parseTusdm rejects empty, negative, zero and over-precise amounts", () => {
+  for (const bad of ["", "abc", "-1", "0", "1,2345678", "1e3"]) assert.equal(parseTusdm(bad), null, bad);
 });

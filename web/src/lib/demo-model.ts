@@ -40,3 +40,22 @@ export function timelineEntries(txHashes: string[], ended: LeaseEnd): TimelineEn
     return { label: `Cuota ${i}`, txHash };
   });
 }
+
+export type Role = "inquilino" | "inversor";
+
+/** Role from the `rol` query param; anything unknown shows the tenant. */
+export function parseRole(raw: string | null): Role {
+  return raw === "inversor" ? "inversor" : "inquilino";
+}
+
+/** Yield one rent payment adds to the fund. Installments are monthly, so annual is ×12 (no compounding). */
+export function fundYield(rent: bigint, assets: bigint): { perInstallment: number; annual: number } | null {
+  if (assets <= 0n) return null;
+  const perInstallment = Number(rent) / Number(assets);
+  return { perInstallment, annual: Math.round(perInstallment * 12 * 1e6) / 1e6 };
+}
+
+/** tUSDM per fund share; 1 before the first deposit (the first depositor buys at 1:1). */
+export function sharePrice(assets: bigint, shares: bigint): number {
+  return shares > 0n ? Number(assets) / Number(shares) : 1;
+}

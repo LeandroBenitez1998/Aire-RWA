@@ -1,18 +1,22 @@
 import { formatTusdm, shortAddress } from "@/lib/format";
 import type { LeaseState } from "@/app/demo/page";
+import { fundAddress } from "@/lib/lease-client";
 
 export function InvestorPanel({ view, pulse }: { view: LeaseState; pulse: number }) {
+  const toFund = view != null && view.treasury === fundAddress();
   return (
     <article className="rounded-2xl border p-6">
       <h2 className="font-medium">Inversor</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Recibe el alquiler de cada cuota en su wallet.
+        {toFund
+          ? "El alquiler de cada cuota va al Fondo Aire y se reparte entre sus inversores."
+          : "Recibe el alquiler de cada cuota en su wallet."}
       </p>
       {view ? (
         <dl className="mt-6 space-y-4 text-sm">
           <div>
-            <dt className="text-muted-foreground">Wallet del inversor</dt>
-            <dd className="font-mono">{shortAddress(view.treasury)}</dd>
+            <dt className="text-muted-foreground">{toFund ? "Cobra" : "Wallet del inversor"}</dt>
+            <dd className={toFund ? undefined : "font-mono"}>{toFund ? "Fondo Aire" : shortAddress(view.treasury)}</dd>
           </div>
           <div>
             <dt className="text-muted-foreground">Renta recibida de este contrato</dt>
@@ -24,7 +28,7 @@ export function InvestorPanel({ view, pulse }: { view: LeaseState; pulse: number
             </dd>
           </div>
           <div>
-            <dt className="text-muted-foreground">Saldo tUSDM en su wallet</dt>
+            <dt className="text-muted-foreground">{toFund ? "tUSDM en el fondo" : "Saldo tUSDM en su wallet"}</dt>
             <dd>{formatTusdm(view.treasuryBalance)}</dd>
           </div>
         </dl>

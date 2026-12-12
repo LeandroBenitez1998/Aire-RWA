@@ -4,6 +4,7 @@ import {
   BlockfrostProvider,
   BrowserWallet,
   equityShare,
+  FundContract,
   LeaseContract,
   parseSeed,
   payUnit,
@@ -63,13 +64,25 @@ function contract(wallet: BrowserWallet): LeaseContract {
   });
 }
 
+async function enableLace(walletId?: string): Promise<BrowserWallet> {
+  // Extensions inject window.cardano asynchronously: give them a second after page load.
+  let installed = BrowserWallet.getInstalledWallets();
+  for (let i = 0; i < 10 && installed.length === 0; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    installed = BrowserWallet.getInstalledWallets();
+  }
+  const id = walletId ?? installed.find((w) => `${w.id} ${w.name}`.toLowerCase().includes("lace"))?.id;
+  if (id === undefined) {
+    const seen = installed.map((w) => w.id).join(", ") || "ninguna";
+    throw new Error(`No encontramos Lace en este navegador (wallets detectadas: ${seen}).`);
+  }
+  return BrowserWallet.enable(id);
+}
+
 export async function connectTenant(
   walletId?: string,
 ): Promise<{ wallet: BrowserWallet; lease: LeaseContract; address: string }> {
-  const installed = BrowserWallet.getInstalledWallets();
-  const id = walletId ?? installed.find((w) => w.id.toLowerCase().includes("lace"))?.id;
-  if (id === undefined) throw new Error("No encontramos Lace instalada en este navegador.");
-  const wallet = await BrowserWallet.enable(id);
+  const wallet = await enableLace(walletId);
   return { wallet, lease: contract(wallet), address: await wallet.getChangeAddress() };
 }
 
@@ -89,15 +102,18 @@ export function leaseAddresses(): { escrowAddress: string; equityUnit: string } 
   }
 }
 
-/** Lease state read without a wallet; null when the seed is unset or the lease ended. */
-export async function readLease(lease?: LeaseContract): Promise<LeaseView | null> {
-  const seed = leaseSeed();
-  if (seed === null) return null;
-  // Mesh's provider turns any HTTP failure into "no UTxOs", which would read as
-  // "lease ended". Probe the proxy first so a config or quota error surfaces.
+// Mesh's provider turns any HTTP failure into "no UTxOs", which would read as
+// "lease ended" or "no fund". Probe the proxy first so a config or quota error surfaces.
+async function probeChain(): Promise<void> {
   const probe = await fetch("/api/chain/blocks/latest", { cache: "no-store" });
   const problem = chainStatusMessage(probe.status, await probe.text());
   if (problem !== null) throw new Error(problem);
+}
+
+/** Lease state read without a wallet; null when the seed is unset or the lease ended. */
+export async function readLease(lease?: LeaseContract, seed = leaseSeed()): Promise<LeaseView | null> {
+  if (seed === null) return null;
+  await probeChain();
   const state = await (lease ?? reader()).findLease(seed);
   if (state === undefined) return null;
   const d = state.datum;
@@ -156,4 +172,75 @@ export async function exitLease(lease: LeaseContract, wallet: BrowserWallet, add
   if (seed === null || view === null) throw new Error("Este contrato ya terminó.");
   requireSigner(view.resident, [address], "La wallet del inquilino");
   return signAndSubmit(await lease.exit(seed), wallet);
+}
+
+// ---- Investor fund (spec/fund.md) ----
+
+export function fundSeed(): SeedUtxo | null {
+  try {
+    return parseSeed(process.env.NEXT_PUBLIC_FUND_SEED ?? "");
+  } catch {
+    return null;
+  }
+}
+
+function fundContract(wallet: BrowserWallet): FundContract {
+  return new FundContract({ provider: chain(), network: "preprod", wallet, payAsset: TUSDM_PREPROD });
+}
+
+export type FundView = {
+  /** tUSDM in the fund, rent waiting to be merged included. */
+  assets: bigint;
+  shares: bigint;
+  /** Fund script address: a lease whose treasury is this pays rent to the fund. */
+  address: string;
+  shareUnit: string;
+};
+
+/** Fund totals read without a wallet; null when NEXT_PUBLIC_FUND_SEED is unset or the fund was never opened. */
+export async function readFund(): Promise<FundView | null> {
+  const seed = fundSeed();
+  if (seed === null) return null;
+  await probeChain();
+  const fund = await fundContract(undefined as unknown as BrowserWallet).read(seed);
+  if (fund === undefined) return null;
+  return { assets: fund.assets, shares: fund.shares, address: fund.scripts.address, shareUnit: fund.scripts.shareUnit };
+}
+
+export type Investor = { wallet: BrowserWallet; fund: FundContract; address: string };
+
+export async function connectInvestor(walletId?: string): Promise<Investor> {
+  const wallet = await enableLace(walletId);
+  return { wallet, fund: fundContract(wallet), address: await wallet.getChangeAddress() };
+}
+
+/** Fund shares held by the connected wallet. */
+export async function sharesHeld(investor: Investor, shareUnit: string): Promise<bigint> {
+  const balance = await investor.wallet.getBalance();
+  return BigInt(balance.find((a) => a.unit === shareUnit)?.quantity ?? "0");
+}
+
+function requireFundSeed(): SeedUtxo {
+  const seed = fundSeed();
+  if (seed === null) throw new Error("Falta configurar NEXT_PUBLIC_FUND_SEED.");
+  return seed;
+}
+
+export async function depositToFund(investor: Investor, amount: bigint): Promise<string> {
+  return signAndSubmit(await investor.fund.deposit(requireFundSeed(), amount), investor.wallet);
+}
+
+export async function withdrawFromFund(investor: Investor, shares: bigint): Promise<string> {
+  return signAndSubmit(await investor.fund.withdraw(requireFundSeed(), shares), investor.wallet);
+}
+
+/** Fund script address, computed without the chain; null when the fund seed is unset or no blueprint was bundled. */
+export function fundAddress(): string | null {
+  const seed = fundSeed();
+  if (seed === null) return null;
+  try {
+    return fundContract(undefined as unknown as BrowserWallet).getScripts(seed).address;
+  } catch {
+    return null;
+  }
 }

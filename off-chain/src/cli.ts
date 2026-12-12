@@ -15,6 +15,7 @@ import {
 import { MeshWallet } from "@meshsdk/core";
 import { LeaseContract, parseSeed, payAssetFromEnv, payUnit, requireSigner, type PayAsset } from "./lease.js";
 import { launchSettings } from "./settings.js";
+import { FundContract, payoutFor } from "./fund.js";
 
 // Runnable entry point for `just dev` / `npm start` and the Settings and gift
 // card commands. It submits real transactions when the blueprint is bundled and
@@ -29,6 +30,11 @@ import { launchSettings } from "./settings.js";
 //   npx tsx src/cli.ts redeem <createTxHash>
 //   npx tsx src/cli.ts lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target>
 //   npx tsx src/cli.ts lease-pay | lease-complete | lease-exit | lease-status <txhash#index>
+//   npx tsx src/cli.ts fund-open
+//   npx tsx src/cli.ts fund-deposit <fund-seed> <amount> | fund-withdraw <fund-seed> <shares>
+//   npx tsx src/cli.ts fund-status <fund-seed>
+//
+// Fund deposits and withdrawals are signed by INVESTOR_MNEMONIC (else MNEMONIC).
 //
 // Lease amounts are base units of PAY_ASSET (ada → lovelace, tusdm → 1e-6 USDM).
 // MNEMONIC is the operator's wallet (it pays fees). Open, complete and exit
@@ -311,6 +317,67 @@ async function leaseAct(action: "pay" | "complete" | "exit", seedText: string): 
   console.log(txLink(env, built.txHash));
 }
 
+async function connectFund() {
+  const { env, wallet, provider, payAsset } = await connectLease();
+  const network = await resolveNetwork(env, provider);
+  const investorWords = process.env.INVESTOR_MNEMONIC?.trim();
+  let investor: MeshWallet = wallet;
+  if (investorWords) {
+    investor = new MeshWallet({
+      networkId: env.networkId,
+      fetcher: provider,
+      submitter: provider,
+      key: { type: "mnemonic", words: investorWords.split(/\s+/) },
+    });
+    await investor.init();
+  }
+  const fund = (w: MeshWallet) => new FundContract({ provider, network, wallet: w, payAsset });
+  return { env, wallet, investor, provider, payAsset, fund };
+}
+
+async function fundOpen(): Promise<void> {
+  const { env, wallet, provider, fund } = await connectFund();
+  const { built, seed, address } = await fund(wallet).open();
+  await built.sign({ signers: [wallet] });
+  await built.submit();
+  await waitForTx(provider, built.txHash, await wallet.getChangeAddress());
+  console.log("Fund opened.");
+  console.log(txLink(env, built.txHash));
+  console.log(`  seed: ${seed.txHash}#${seed.outputIndex}  (use it for fund-deposit / fund-status)`);
+  console.log(`  address: ${address}  (use it as the lease treasury)`);
+}
+
+async function fundStatus(seedText: string): Promise<void> {
+  const { investor, payAsset, fund } = await connectFund();
+  const contract = fund(investor);
+  const state = await contract.read(parseSeed(seedText));
+  if (state === undefined) {
+    console.log("No fund for this seed.");
+    return;
+  }
+  const held = (await investor.getUtxos()).reduce(
+    (sum, u) => sum + BigInt(u.output.amount.find((a) => a.unit === state.scripts.shareUnit)?.quantity ?? "0"),
+    0n,
+  );
+  const price = state.shares === 0n ? 1 : Number(state.assets) / Number(state.shares);
+  console.log(`Fund ${seedText} (${assetLabel(payAsset)})`);
+  console.log(`  assets: ${state.assets} (${state.foreign.length} rent UTxOs to harvest)`);
+  console.log(`  shares: ${state.shares}  value per share: ${price.toFixed(6)}`);
+  console.log(`  investor holds: ${held} shares = ${held === 0n ? 0n : payoutFor(held, state.assets, state.shares)} units`);
+  console.log(`  address: ${state.scripts.address}`);
+}
+
+async function fundAct(action: "deposit" | "withdraw", seedText: string, amountText: string | undefined): Promise<void> {
+  const { env, investor, provider, fund } = await connectFund();
+  const amount = bigintArg(action === "deposit" ? "amount" : "shares", amountText);
+  const built = await fund(investor)[action](parseSeed(seedText), amount);
+  await built.sign({ signers: [investor] });
+  await built.submit();
+  await waitForTx(provider, built.txHash, await investor.getChangeAddress());
+  console.log(`fund-${action} done.`);
+  console.log(txLink(env, built.txHash));
+}
+
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
 
@@ -356,11 +423,24 @@ async function main(): Promise<void> {
       if (command === "lease-status") await leaseStatus(args[0]);
       else await leaseAct(command.slice("lease-".length) as "pay" | "complete" | "exit", args[0]);
       break;
+    case "fund-open":
+      await fundOpen();
+      break;
+    case "fund-status":
+      if (args[0] === undefined) throw new Error("usage: fund-status <txhash#index>");
+      await fundStatus(args[0]);
+      break;
+    case "fund-deposit":
+    case "fund-withdraw":
+      if (args[0] === undefined) throw new Error(`usage: ${command} <txhash#index> <amount>`);
+      await fundAct(command.slice("fund-".length) as "deposit" | "withdraw", args[0], args[1]);
+      break;
     default:
       throw new Error(
         `Unknown command "${command}". ` +
           "Use: status | settings-init | pause | unpause | create | redeem | " +
-          "lease-open | lease-pay | lease-complete | lease-exit | lease-status",
+          "lease-open | lease-pay | lease-complete | lease-exit | lease-status | " +
+          "fund-open | fund-deposit | fund-withdraw | fund-status",
       );
   }
 }

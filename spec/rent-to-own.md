@@ -72,7 +72,7 @@ Datum (inline, on the lease UTxO):
 LeaseDatum {
   resident: Address,               -- payment credential must be a key; receives equity
   operator: VerificationKeyHash,
-  treasury: Address,               -- rent destination (key or script, e.g. a future fund)
+  treasury: Address,               -- rent destination (key or script, e.g. the investor fund: spec/fund.md)
   installment: Int,                -- payment-asset units per payment, > 0
   equity_bps: Int,                 -- equity share in basis points, 1..9999
   equity_target: Int,              -- equity (payment-asset units) needed to complete, > 0

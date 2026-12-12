@@ -28,6 +28,11 @@ test("rejects traversal, off-list endpoints and other methods", () => {
     ["POST", "addresses/x/utxos"],
     ["DELETE", "tx/submit"],
     ["GET", ""],
+    ["GET", "..%2f..%2fetc"],
+    ["GET", "addresses/x%00"],
+    ["GET", "addresses//x"],
+    ["GET", "network"],
+    ["PUT", "tx/submit"],
   ]) {
     assert.equal(isAllowedChainPath(method, path), false, `${method} ${path}`);
   }

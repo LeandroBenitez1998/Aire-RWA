@@ -20,7 +20,8 @@ investor panel shows the rent arriving at the treasury wallet.
 
    ```bash
    DEMETER_API_KEY=...            # server-only; the browser goes through /api/chain
-   NEXT_PUBLIC_LEASE_SEED=<txhash>#<index>   # printed by lease-open
+   NEXT_PUBLIC_LEASE_SEED="<txhash>#<index>"   # printed by lease-open; keep the quotes:
+                                                # unquoted, dotenv drops everything from `#`
    ```
 
 4. In Lace: network **Preprod**, the tenant wallet holds tADA and tUSDM, and

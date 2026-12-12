@@ -42,3 +42,11 @@ export function scanUrl(kind: "address" | "transaction" | "token", id: string): 
 export function shortAddress(addr: string): string {
   return `${addr.slice(0, 14)}…${addr.slice(-8)}`;
 }
+
+/** A typed tUSDM amount ("10", "0,5", "1.25") in base units; null unless positive with at most 6 decimals. */
+export function parseTusdm(text: string): bigint | null {
+  const match = /^(\d+)(?:[.,](\d{1,6}))?$/.exec(text.trim());
+  if (match === null) return null;
+  const base = BigInt(match[1]) * 1_000_000n + BigInt((match[2] ?? "").padEnd(6, "0"));
+  return base > 0n ? base : null;
+}

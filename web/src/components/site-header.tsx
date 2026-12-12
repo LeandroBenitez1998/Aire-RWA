@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Cloud } from "lucide-react";
+import Image from "next/image";
 import { buttonVariants } from "@/components/ui/button";
 import {
   NavigationMenu,
@@ -18,32 +18,40 @@ const RESIDENTS: NavItem[] = [
   {
     title: "Cada cuota suma",
     description: "Parte alquiler, parte participación a tu nombre.",
-    href: "#cuotas",
+    href: "/#cuotas",
   },
   {
     title: "Tus ahorros, en escrow",
     description: "Bloqueados en un contrato en Cardano.",
-    href: "#escrow",
+    href: "/#escrow",
   },
 ];
 
 const TRANSPARENCY: NavItem[] = [
   {
-    title: "Progreso verificable",
-    description: "Cuánto llevás y cuánto falta para la meta.",
-    href: "#progreso",
+    title: "Lo que garantiza el contrato",
+    description: "Reglas que hace cumplir el validador.",
+    href: "/#garantias",
+  },
+  {
+    title: "Verificalo en la cadena",
+    description: "Transacciones reales en Cardano preprod.",
+    href: "/pruebas",
   },
   {
     title: "Aviso legal",
     description: "Qué representa la participación y qué no.",
-    href: "#aviso-legal",
+    href: "/#aviso-legal",
   },
 ];
 
 const MOBILE_NAV = [
   {
     name: "Menú",
-    items: [{ href: "#como-funciona", label: "Cómo funciona" }],
+    items: [
+      { href: "/#como-funciona", label: "Cómo funciona" },
+      { href: "/validacion", label: "Por qué existe Aire" },
+    ],
   },
   {
     name: "Residentes",
@@ -71,7 +79,7 @@ export function SiteHeader() {
             href="/"
             className="flex items-center gap-2 text-lg font-semibold tracking-tight"
           >
-            <Cloud className="size-6" aria-hidden="true" />
+            <Image src="/aire-mark.png" alt="" width={24} height={24} priority />
             Aire
           </Link>
         </div>
@@ -99,10 +107,18 @@ export function SiteHeader() {
             </NavigationMenuItem>
             <NavigationMenuItem>
               <NavigationMenuLink
-                render={<Link href="#como-funciona" />}
+                render={<Link href="/#como-funciona" />}
                 className="px-3 py-1.5 font-medium text-white hover:bg-white/15 focus:bg-white/15"
               >
                 Cómo funciona
+              </NavigationMenuLink>
+            </NavigationMenuItem>
+            <NavigationMenuItem>
+              <NavigationMenuLink
+                render={<Link href="/validacion" />}
+                className="px-3 py-1.5 font-medium text-white hover:bg-white/15 focus:bg-white/15"
+              >
+                Por qué existe
               </NavigationMenuLink>
             </NavigationMenuItem>
           </NavigationMenuList>
@@ -110,7 +126,7 @@ export function SiteHeader() {
 
         <div className="flex flex-1 items-center justify-end">
           <Link
-            href="#como-funciona"
+            href="/#como-funciona"
             className={cn(
               buttonVariants({ size: "sm" }),
               "bg-white text-[#0b2547] hover:bg-white/90",
