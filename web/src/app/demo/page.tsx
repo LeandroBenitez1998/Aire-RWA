@@ -1,12 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { SiteHeader } from "@/components/site-header";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Activity, FileText, Sprout, Wallet } from "lucide-react";
+import { AppSidebar, type NavSection } from "@/components/demo/app-sidebar";
+import { FundPanel } from "@/components/demo/fund-panel";
 import { EscrowPanel } from "@/components/demo/escrow-panel";
 import { InvestorPanel } from "@/components/demo/investor-panel";
 import { TenantPanel } from "@/components/demo/tenant-panel";
 import { Timeline } from "@/components/demo/timeline";
-import { timelineEntries, type TimelineEntry } from "@/lib/demo-model";
+import { parseRole, timelineEntries, type Role, type TimelineEntry } from "@/lib/demo-model";
 import { friendlyError } from "@/lib/format";
 import {
   leaseAddresses,
@@ -19,7 +22,48 @@ import {
 // undefined = loading, null = no lease to show.
 export type LeaseState = LeaseView | null | undefined;
 
-export default function DemoPage() {
+const SECTIONS: Record<Role, NavSection[]> = {
+  inquilino: [
+    { id: "contrato", label: "Mi contrato", icon: FileText },
+    { id: "actividad", label: "Actividad", icon: Activity },
+  ],
+  inversor: [
+    { id: "inversion", label: "Mi inversión", icon: Wallet },
+    { id: "micro", label: "Invertí desde poco", icon: Sprout },
+    { id: "actividad", label: "Actividad", icon: Activity },
+  ],
+};
+
+const TITLES: Record<string, { title: string; lead: string }> = {
+  contrato: {
+    title: "Mi contrato",
+    lead: "Pagás la cuota desde tu wallet: una parte es alquiler y otra queda en escrow a tu nombre.",
+  },
+  inversion: {
+    title: "Mi inversión",
+    lead: "Cada cuota del inquilino te paga el alquiler; su ahorro queda bloqueado en el contrato.",
+  },
+  micro: { title: "Invertí desde poco", lead: "Un fondo en tUSDM que cobra el alquiler de los contratos Aire." },
+  actividad: { title: "Actividad", lead: "Todo lo que pasó en este contrato, verificable en Cardano." },
+};
+
+// useSearchParams needs a Suspense boundary for the static build.
+export default function DemoRoute() {
+  return (
+    <Suspense>
+      <DemoPage />
+    </Suspense>
+  );
+}
+
+function DemoPage() {
+  const router = useRouter();
+  const role = parseRole(useSearchParams().get("rol"));
+  const sections = SECTIONS[role];
+  const [picked, setPicked] = useState<string | null>(null);
+  // A section from the other role (after a switch) falls back to the role's first screen.
+  const active = sections.some((x) => x.id === picked) ? (picked as string) : sections[0].id;
+
   const [view, setView] = useState<LeaseState>(undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -72,69 +116,87 @@ export default function DemoPage() {
     txs && timelineEntries(txs, view === null ? (exited ? "exit" : "closed") : null);
 
   const configured = leaseSeed() !== null;
+  const { title, lead } = TITLES[active];
+
+  function changeRole(next: Role) {
+    setPicked(null);
+    router.replace(`/demo?rol=${next}`, { scroll: false });
+  }
+
+  const status = loadError ? (
+    <p role="alert" className="rounded-2xl border border-red-300 p-6 text-sm text-red-700">
+      {loadError}
+    </p>
+  ) : !configured ? (
+    <p className="rounded-2xl border p-6 text-sm">
+      Falta configurar NEXT_PUBLIC_LEASE_SEED en web/.env.local.
+    </p>
+  ) : view === null ? (
+    <p className="rounded-2xl border p-6 text-sm">
+      Este contrato ya terminó (completado o el inquilino salió).
+      {lastTx && (
+        <>
+          {" "}
+          <a
+            className="underline"
+            href={`https://preprod.cardanoscan.io/transaction/${lastTx}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Ver la última transacción en Cardanoscan
+          </a>
+        </>
+      )}
+    </p>
+  ) : null;
+  const leaseLive = configured && view !== null;
 
   return (
-    <main className="flex-1">
-      <SiteHeader />
-      <section className="mx-auto max-w-6xl px-6 pt-28 pb-24">
+    <div className="flex min-h-dvh flex-col md:flex-row">
+      <AppSidebar
+        role={role}
+        onRoleChange={changeRole}
+        sections={sections}
+        active={active}
+        onSectionChange={setPicked}
+      />
+      <main className="flex-1 px-6 py-8 md:px-10">
         <p className="text-xs font-medium tracking-wide text-[#2f6aa8] uppercase">
           Demo en Cardano preprod · pagos en tUSDM
         </p>
-        <h1 className="mt-3 text-4xl font-semibold tracking-tight">
-          Una cuota, dos miradas
-        </h1>
-        <p className="mt-3 max-w-2xl text-muted-foreground">
-          El inquilino paga desde su wallet: una parte es alquiler para el
-          inversor y otra queda en escrow como participación a su nombre.
-        </p>
-        <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
-          Caso real de nuestra validación: un monoambiente de USD 40.000 en el
-          conurbano oeste, cuyo dueño ya intentaba venderlo con opción a compra,
-          a mano.
-        </p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">{title}</h1>
+        <p className="mt-2 max-w-2xl text-muted-foreground">{lead}</p>
 
-        {loadError && (
-          <p role="alert" className="mt-10 rounded-2xl border border-red-300 p-6 text-sm text-red-700">
-            {loadError}
-          </p>
-        )}
-        {!configured ? (
-          <p className="mt-10 rounded-2xl border p-6 text-sm">
-            Falta configurar NEXT_PUBLIC_LEASE_SEED en web/.env.local.
-          </p>
-        ) : view === null ? (
-          <p className="mt-10 rounded-2xl border p-6 text-sm">
-            Este contrato ya terminó (completado o el inquilino salió).
-            {lastTx && (
-              <>
-                {" "}
-                <a
-                  className="underline"
-                  href={`https://preprod.cardanoscan.io/transaction/${lastTx}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Ver la última transacción en Cardanoscan
-                </a>
-              </>
-            )}
-          </p>
-        ) : (
-          <div className="mt-10 grid gap-6 lg:grid-cols-3">
-            <TenantPanel
-              view={view}
-              refresh={refresh}
-              onTx={setLastTx}
-              onPaid={() => setPulse((p) => p + 1)}
-              onExited={() => setExited(true)}
-              pulse={pulse}
-            />
-            <EscrowPanel view={view} pulse={pulse} />
-            <InvestorPanel view={view} pulse={pulse} />
-          </div>
-        )}
-        {configured && <Timeline entries={entries} error={timelineError} />}
-      </section>
-    </main>
+        <div className="mt-8 space-y-6">
+          {active !== "micro" && status}
+
+          {/* Kept mounted so the wallet connection survives role switches. */}
+          {leaseLive && (
+            <div hidden={active !== "contrato"} className="grid gap-6 lg:grid-cols-2">
+              <TenantPanel
+                view={view}
+                refresh={refresh}
+                onTx={setLastTx}
+                onPaid={() => setPulse((p) => p + 1)}
+                onExited={() => setExited(true)}
+                pulse={pulse}
+              />
+              <EscrowPanel view={view} pulse={pulse} />
+            </div>
+          )}
+
+          {/* Mounted on show, so the rent animation plays when switching from the tenant. */}
+          {leaseLive && active === "inversion" && (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <InvestorPanel view={view} pulse={pulse} />
+              <EscrowPanel view={view} pulse={pulse} />
+            </div>
+          )}
+
+          {active === "micro" && <FundPanel lease={view ?? null} onTx={setLastTx} />}
+          {active === "actividad" && configured && <Timeline entries={entries} error={timelineError} />}
+        </div>
+      </main>
+    </div>
   );
 }
