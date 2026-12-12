@@ -200,6 +200,11 @@ separate investor wallet.
 
 ### Current scripts (fund reads Settings, rent grows the fund state)
 
+The fund is tokenized: each share is a Cardano native token (policy
+`2d463345494d0b98670e47f9124d08ac74014d93f5f32e7c3328ddeb`, asset name
+`share`). It sits in the investor's wallet, can be transferred like any token,
+and burning it returns its part of the fund.
+
 | Script | Address | Script hash / policy id |
 |---|---|---|
 | Fund | `addr_test1wqk5vv69f9xshxr8perljyjdpzk8gq2dj06lxtnuxv5dm6cet68xj` | `2d463345494d0b98670e47f9124d08ac74014d93f5f32e7c3328ddeb` |

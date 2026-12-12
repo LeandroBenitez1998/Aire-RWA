@@ -107,7 +107,8 @@ export function FundPanel({ lease, onTx }: { lease: LeaseView | null; onTx: (has
       <article className="rounded-2xl border p-6">
         <h2 className="font-medium">Fondo Aire</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Cada cuota del inquilino paga alquiler al fondo: sube el valor de cada cuotaparte.
+          Cada cuota del inquilino paga alquiler al fondo: sube el valor de cada cuotaparte. Las
+          cuotapartes son tokens nativos de Cardano: se ven y se transfieren desde cualquier wallet.
         </p>
         <dl className="mt-6 space-y-4 text-sm">
           <div className="flex justify-between">
@@ -124,6 +125,14 @@ export function FundPanel({ lease, onTx }: { lease: LeaseView | null; onTx: (has
           <div className="flex justify-between">
             <dt className="text-muted-foreground">Rendimiento por cuota</dt>
             <dd>{yieldNow ? pct(yieldNow.perInstallment) : "—"}</dd>
+          </div>
+          <div className="flex justify-between">
+            <dt className="text-muted-foreground">Token de la cuotaparte</dt>
+            <dd>
+              <a className="font-mono underline" href={scanUrl("token", fund.shareUnit)} target="_blank" rel="noreferrer">
+                share
+              </a>
+            </dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-muted-foreground">Contrato del fondo</dt>
