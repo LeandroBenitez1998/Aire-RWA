@@ -71,7 +71,8 @@ describe("journeys", { tags: ["demo", "journeys"] }, () => {
     await expect(screen.getByRole("region", "Inversor: invierte y retira")).toBeVisible();
     await expect(screen.getByRole("region", "Inquilino: de la cuota a la llave")).toBeVisible();
     await expect(screen.getByRole("region", "Inquilino: deja de pagar")).toBeVisible();
-    await expect(screen.getByText("Retira 10 cuotapartes")).toBeVisible();
+    await expect(screen.getByText("Retira 2 cuotapartes")).toBeVisible();
+    await expect(screen.getByText("Aire pausa el protocolo")).toBeVisible();
     await expect(screen.getByText("Entrega de llave y escritura")).toBeVisible();
     await expect(screen.getByText("Cierre por impago")).toBeVisible();
   });
