@@ -38,6 +38,19 @@ transaction. The investor is the operator's wallet in this run.
 | 12 | Withdraw 2 shares: 2.6 tUSDM to the operator address (investor = operator) | ok | 3.9 / 3 | [61940c5c…6024](https://preprod.cardanoscan.io/transaction/61940c5c9bf325fe85aab9f8c39aed4b36333cf06959b77c16d6fdc83bd06024) |
 | 13 | Complete: 0.5 escrow grows the fund state, lease closed | ok | 4.4 / 3 (1.466667 per share) | [9e327c14…2b34](https://preprod.cardanoscan.io/transaction/9e327c14a8454f588f07268aaa10d5962b418aefe7cc1b818ed8af9698c52b34) |
 
+Then, for the demo, a second investor (its own wallet, not the operator's)
+and a lease that stays open:
+
+- Open lease seed: `61940c5c9bf325fe85aab9f8c39aed4b36333cf06959b77c16d6fdc83bd06024#1`
+  (installment 1 tUSDM, 25% equity, target 6 tUSDM, 30-day period;
+  escrow `addr_test1wzeerjqwsmvc8mmms2xpk8d5cj5reljwx55dzat6ahtl0gcny0zax`)
+
+| # | Step | Result | Fund after | Transaction |
+|---|------|--------|------------|-------------|
+| 14 | Second investor deposits 5 tUSDM at 1.466667: 3.409090 shares | ok | 9.4 / 6.409090 | [ec595c44…8984](https://preprod.cardanoscan.io/transaction/ec595c441845d15a5416df2d9396a6271c8e182a66f12c4a7b70d7b6488a8984) |
+| 15 | Open the lease, treasury = fund | ok | 9.4 | [f46c011e…9e95](https://preprod.cardanoscan.io/transaction/f46c011eec07f37a7dabe9f1050d96aad0d7b0eb5ea345fd620c201938789e95) |
+| 16 | Pay 1: state grows by the 0.75 rent | ok | 10.15 / 6.409090 | [9de5b58d…c4cb](https://preprod.cardanoscan.io/transaction/9de5b58d86f70c4bc580372b1a0ddb192128344900422f04c8e00262b82bc4cb) |
+
 A paused state increase cannot come from a real lease, because Pay and
 Complete are themselves blocked by the pause; that path is covered by the
 Aiken test `state_increase_by_rent_succeeds_while_paused_without_settings`.

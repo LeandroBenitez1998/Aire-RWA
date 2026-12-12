@@ -195,7 +195,8 @@ Details in each spec.
 Everything below ran on Cardano preprod. Every transaction is listed in
 [`docs/preprod.md`](docs/preprod.md). The operator and the tenant are separate
 wallets; in the fund runs the investor is the operator's wallet, so shares and
-withdrawals land at the operator address.
+withdrawals land at the operator address. A later deposit came from a
+separate investor wallet.
 
 ### Current scripts (fund reads Settings, rent grows the fund state)
 
@@ -205,7 +206,9 @@ withdrawals land at the operator address.
 | Lease (treasury = fund) | `addr_test1wpsxvxudp7vj5ud63eqa8efwvn32h7qn2estx5ggrl0400c8n2ahr` | `60661b8d0f992a71ba8e41d3e52e64e2abf8135660b351081fdf57bf` |
 
 - Fund seed: `3cb2b348f6bcdf9c64de9ac740be4beb1e79882d80e3ce1b6be330b19adf0bfb#1`
-- Lease seed: `6900474cc0d9d1534787e1635fb831d1c7ba578319af9239ea08063f7fcfae1a#1`
+- Lease seeds: `6900474cc0d9d1534787e1635fb831d1c7ba578319af9239ea08063f7fcfae1a#1` (completed),
+  `61940c5c9bf325fe85aab9f8c39aed4b36333cf06959b77c16d6fdc83bd06024#1` (open, used by the demo).
+  Each lease has its own script address; the table shows the first one.
 - Payment asset: tUSDM (policy `e675b46e4d2242c991a8932a99db3044e80515ae14b4c4ccf6b3f4c9`,
   asset `0014df10745553444d`). The payment-asset policy of tUSDM is not a
   substitute for the script policy id.
