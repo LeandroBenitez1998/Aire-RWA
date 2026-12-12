@@ -2,8 +2,9 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Activity, Building2, FileText, Route, Sprout, Wallet } from "lucide-react";
+import { Activity, Building2, FileSignature, FileText, Route, Sprout, Wallet } from "lucide-react";
 import { AppSidebar, type NavSection } from "@/components/demo/app-sidebar";
+import { ContractPanel } from "@/components/demo/contract-panel";
 import { FundPanel } from "@/components/demo/fund-panel";
 import { EscrowPanel } from "@/components/demo/escrow-panel";
 import { InvestorPanel } from "@/components/demo/investor-panel";
@@ -27,6 +28,7 @@ export type LeaseState = LeaseView | null | undefined;
 const SECTIONS: Record<Role, NavSection[]> = {
   inquilino: [
     { id: "contrato", label: "Mi contrato", icon: FileText },
+    { id: "documento", label: "Contrato legal", icon: FileSignature },
     { id: "actividad", label: "Actividad", icon: Activity },
     { id: "recorridos", label: "Recorridos", icon: Route },
   ],
@@ -43,6 +45,10 @@ const TITLES: Record<string, { title: string; lead: string }> = {
   contrato: {
     title: "Mi contrato",
     lead: "Pagás la cuota desde tu wallet: una parte es alquiler y otra queda en escrow a tu nombre.",
+  },
+  documento: {
+    title: "Contrato legal",
+    lead: "El texto del alquiler con opción de compra. Los montos salen del contrato en Cardano.",
   },
   propiedades: {
     title: "Propiedades",
@@ -173,15 +179,15 @@ function DemoPage() {
         active={active}
         onSectionChange={setPicked}
       />
-      <main className="flex-1 px-6 py-8 md:px-10">
-        <p className="text-xs font-medium tracking-wide text-[#2f6aa8] uppercase">
+      <main className="flex-1 px-6 py-8 md:px-10 print:p-0">
+        <p className="text-xs font-medium tracking-wide text-[#2f6aa8] uppercase print:hidden">
           Demo en Cardano preprod · pagos en tUSDM
         </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-2 max-w-2xl text-muted-foreground">{lead}</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight print:hidden">{title}</h1>
+        <p className="mt-2 max-w-2xl text-muted-foreground print:hidden">{lead}</p>
 
         <div className="mt-8 space-y-6">
-          {active !== "micro" && active !== "propiedades" && active !== "recorridos" && status}
+          {active !== "micro" && active !== "propiedades" && active !== "recorridos" && active !== "documento" && status}
 
           {/* Kept mounted so the wallet connection survives role switches. */}
           {leaseLive && (
@@ -206,6 +212,7 @@ function DemoPage() {
             </div>
           )}
 
+          {active === "documento" && <ContractPanel view={view} />}
           {active === "propiedades" && <PropertiesPanel />}
           {active === "recorridos" && <JourneysPanel />}
           {active === "micro" && <FundPanel lease={view ?? null} onTx={setLastTx} />}
