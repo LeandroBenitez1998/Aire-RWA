@@ -24,6 +24,10 @@ const fund_name = "fund"
 
 const share_name = "share"
 
+/// Smallest first deposit (1 unit of a 6-decimal asset): makes the
+/// first-depositor share-inflation attack too expensive to matter.
+const min_first_deposit = 1_000_000
+
 fn holds_nft(output: Output, policy_id: PolicyId) -> Bool {
   output.address.payment_credential == Script(policy_id) && assets.quantity_of(
     output.value,
@@ -68,7 +72,7 @@ fn fair(shares: Int, m: Int, a_in: Int, a_out: Int) -> Bool {
   if m > 0 {
     let deposit = a_out - a_in
     if shares == 0 {
-      m <= deposit
+      m >= min_first_deposit && m <= deposit
     } else {
       a_in > 0 && m * a_in <= deposit * shares
     }
@@ -143,6 +147,7 @@ validator fund(
       expect [out] = list.filter(tx.outputs, fn(o) { holds_nft(o, policy_id) })
       and {
         out.address == own.output.address,
+        out.reference_script == None,
         clean_value(out, policy_id, pay_policy, pay_name),
         assets.lovelace_of(out.value) >= assets.lovelace_of(own.output.value),
         state_datum(out).shares == d.shares + m,
@@ -477,6 +482,42 @@ test harvest_fails_with_extra_token_in_state() fail {
     fund_tx(
       [state_input(10_000_000, 10_000_000)],
       [Output { ..out, value: add(out.value, tusdm_policy, "junk", 1) }],
+      0,
+    ),
+  )
+}
+
+// Security review fixes
+
+test deposit_fails_first_below_minimum() fail {
+  run_state(
+    0,
+    fund_tx([state_input(0, 0)], [state_output(999_999, 999_999)], 999_999),
+  )
+}
+
+test deposit_succeeds_first_at_minimum() {
+  run_state(
+    0,
+    fund_tx(
+      [state_input(0, 0)],
+      [state_output(1_000_000, 1_000_000)],
+      1_000_000,
+    ),
+  )
+}
+
+test harvest_fails_attaching_reference_script() fail {
+  run_state(
+    10_000_000,
+    fund_tx(
+      [state_input(10_000_000, 10_000_000)],
+      [
+        Output {
+          ..state_output(10_000_000, 10_000_000),
+          reference_script: Some(policy),
+        },
+      ],
       0,
     ),
   )

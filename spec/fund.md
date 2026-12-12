@@ -45,7 +45,7 @@ the continuing state output.
 |--------|------|
 | Open (mint) | `seed` is spent; mint is exactly `+1 fund`; that NFT goes to the fund address with `FundDatum { shares: 0 }` and only lovelace, the NFT and the payment asset. |
 | Shares (mint) | An input holding the `fund` NFT is spent (its spend rule fixes `m`). |
-| Spend state | Exactly one output holds the NFT, at the same address, with only lovelace + NFT + payment asset, lovelace ≥ input's, inline `FundDatum { shares: S + m }`; the policy mints nothing but `share`. Deposit (`m > 0`, `d = A_out − A_in`): if `S == 0` then `m ≤ d`, else `A_in > 0` and `m · A_in ≤ d · S`. Withdraw (`m < 0`, `w = A_in − A_out`): `w · S ≤ −m · A_in`. Harvest (`m == 0`): `A_out ≥ A_in`. |
+| Spend state | Exactly one output holds the NFT, at the same address, with only lovelace + NFT + payment asset, lovelace ≥ input's, no reference script, inline `FundDatum { shares: S + m }`; the policy mints nothing but `share`. Deposit (`m > 0`, `d = A_out − A_in`): if `S == 0` then `1_000_000 ≤ m ≤ d` (minimum first deposit), else `A_in > 0` and `m · A_in ≤ d · S`. Withdraw (`m < 0`, `w = A_in − A_out`): `w · S ≤ −m · A_in`. Harvest (`m == 0`): `A_out ≥ A_in`. |
 | Spend foreign | The state UTxO (input holding the `fund` NFT) is spent in the same transaction. |
 
 ## Invariants
@@ -58,6 +58,6 @@ the continuing state output.
 ## Known limits
 
 - No pause gate on the fund.
-- Rent is priced only once harvested; off-chain transactions consume every foreign UTxO first.
+- Rent is priced only once harvested; off-chain transactions consume every foreign UTxO first (largest first, skipping UTxOs that carry other tokens, at most 20). The validator cannot see unspent UTxOs, so a depositor with custom off-chain code can skip pending rent and buy shares at the pre-rent price, taking part of that rent from existing holders. Loss is bounded by the unharvested rent; harvest promptly.
 - The min-ADA in foreign UTxOs is not protected (anyone harvesting may keep it).
 - Rent that arrives before the first deposit goes to the first depositor.
