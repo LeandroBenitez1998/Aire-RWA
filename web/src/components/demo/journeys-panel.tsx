@@ -1,10 +1,17 @@
+"use client";
+
 import { scanUrl } from "@/lib/format";
-import { JOURNEYS } from "@/lib/journeys";
+import { journeysFor } from "@/lib/journeys";
+import { useLocale } from "@/lib/locale";
 
 export function JourneysPanel() {
+  const locale = useLocale();
+  const en = locale === "en";
+  const journeys = journeysFor(locale);
+
   return (
     <div className="grid gap-4 lg:grid-cols-3">
-      {JOURNEYS.map((j) => (
+      {journeys.map((j) => (
         <section key={j.id} aria-label={j.title} className="rounded-2xl border p-6">
           <h2 className="font-medium">{j.title}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{j.lead}</p>
@@ -17,16 +24,16 @@ export function JourneysPanel() {
                 <p className="font-medium">{step.title}</p>
                 <p className="text-muted-foreground">{step.detail}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Firma: {step.signer}
+                  {en ? "Signer:" : "Firma:"} {step.signer}
                   {step.tx ? (
                     <>
                       {" · "}
                       <a className="underline" href={scanUrl("transaction", step.tx)} target="_blank" rel="noreferrer">
-                        Ver en Cardano
+                        {en ? "View on Cardano" : "Ver en Cardano"}
                       </a>
                     </>
                   ) : (
-                    " · fuera de la cadena"
+                    en ? " · off-chain" : " · fuera de la cadena"
                   )}
                 </p>
               </li>

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatTusdm, friendlyError, scanUrl } from "@/lib/format";
+import { getLocale, useLocale } from "@/lib/locale";
 import { useConnectedAddress } from "@/lib/wallet-session";
 import { installmentsLeft, installmentsLeftText } from "@/lib/demo-model";
 import { SplitBar } from "@/components/demo/split-bar";
@@ -44,6 +45,8 @@ export function TenantPanel({
   onExited: () => void;
   pulse: number;
 }) {
+  const locale = useLocale();
+  const en = locale === "en";
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
@@ -63,14 +66,21 @@ export function TenantPanel({
     const button = actionsRef.current?.querySelector<HTMLButtonElement>("[data-glass-host]");
     return warmSweep(button ?? undefined, "center");
   }, [activeTenant]);
-  const payCheck = activeBalances && view ? checkPayment({ ...activeBalances, installment: view.installment }) : null;
+  const payCheck = activeBalances && view ? checkPayment({ ...activeBalances, installment: view.installment }, locale) : null;
 
   async function pay() {
     if (!activeTenant || !view) {
-      throw new Error("Todavía no se puede pagar: falta conectar Lace o leer el contrato.");
+      throw new Error(
+        en
+          ? "Cannot pay yet: connect Lace or wait for the lease to load."
+          : "Todavía no se puede pagar: falta conectar Lace o leer el contrato.",
+      );
     }
     if (payCheck?.ok === false) {
-      throw new Error(payCheck.message ?? "No se puede pagar la cuota en estas condiciones.");
+      throw new Error(
+        payCheck.message ??
+          (en ? "Cannot pay this installment under current conditions." : "No se puede pagar la cuota en estas condiciones."),
+      );
     }
     setBusy("pay");
     setTxHash(null);
@@ -90,7 +100,11 @@ export function TenantPanel({
           return;
         }
       }
-      throw new Error("La transacción se envió, pero todavía no se confirmó en Cardano. Revisala en Cardanoscan.");
+      throw new Error(
+        getLocale() === "en"
+          ? "Transaction submitted, but not confirmed on Cardano yet. Check it on Cardanoscan."
+          : "La transacción se envió, pero todavía no se confirmó en Cardano. Revisala en Cardanoscan.",
+      );
     } catch (err) {
       setBusy(null);
       throw err;
@@ -103,12 +117,19 @@ export function TenantPanel({
     pendingPayRef.current = null;
     if (!confirmed) return;
     onPaid(confirmed.next);
-    queueMicrotask(() =>
-      toast.success("Cuota pagada", {
-        description: `${formatTusdm(confirmed.next.rent)} de alquiler al fondo y ${formatTusdm(confirmed.next.share)} a tu ahorro.`,
-        action: { label: "Ver en Cardanoscan", onAction: () => window.open(scanUrl("transaction", confirmed.hash), "_blank") },
-      }),
-    );
+    queueMicrotask(() => {
+      const l = getLocale();
+      toast.success(l === "en" ? "Installment paid" : "Cuota pagada", {
+        description:
+          l === "en"
+            ? `${formatTusdm(confirmed.next.rent, l)} rent to the fund and ${formatTusdm(confirmed.next.share, l)} to your savings.`
+            : `${formatTusdm(confirmed.next.rent, l)} de alquiler al fondo y ${formatTusdm(confirmed.next.share, l)} a tu ahorro.`,
+        action: {
+          label: l === "en" ? "View on Cardanoscan" : "Ver en Cardanoscan",
+          onAction: () => window.open(scanUrl("transaction", confirmed.hash), "_blank"),
+        },
+      });
+    });
   }
 
   async function exit() {
@@ -116,7 +137,9 @@ export function TenantPanel({
     // ponytail: native confirm; Exit burns the lease and cannot be undone.
     if (
       !window.confirm(
-        "¿Seguro que querés salir? Esto cierra tu contrato para siempre y te devuelve tu ahorro.",
+        en
+          ? "Are you sure you want to exit? This permanently closes your lease and returns your savings."
+          : "¿Seguro que querés salir? Esto cierra tu contrato para siempre y te devuelve tu ahorro.",
       )
     )
       return;
@@ -137,7 +160,11 @@ export function TenantPanel({
         }
       }
     } catch (err) {
-      toast.error("No se pudo completar la operación", { description: friendlyError(err), duration: 8000 });
+      const l = getLocale();
+      toast.error(l === "en" ? "Could not complete operation" : "No se pudo completar la operación", {
+        description: friendlyError(err, l),
+        duration: 8000,
+      });
     } finally {
       setBusy(null);
     }
@@ -153,7 +180,11 @@ export function TenantPanel({
     try {
       setTenant(await connectTenant());
     } catch (err) {
-      toast.error("No se pudo conectar con Lace", { description: friendlyError(err), duration: 8000 });
+      const l = getLocale();
+      toast.error(l === "en" ? "Could not connect Lace" : "No se pudo conectar con Lace", {
+        description: friendlyError(err, l),
+        duration: 8000,
+      });
     }
   }
 
@@ -162,26 +193,28 @@ export function TenantPanel({
 
   return (
     <article className="rounded-2xl border p-6">
-      <h2 className="font-medium">Inquilino</h2>
+      <h2 className="font-medium">{en ? "Tenant" : "Inquilino"}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Paga la cuota desde Lace y suma participación.
+        {en
+          ? "Pay your installment from Lace and build equity."
+          : "Paga la cuota desde Lace y suma participación."}
       </p>
 
       {view && (
         <dl className="mt-6 space-y-4 text-sm">
           <div className="flex justify-between">
-            <dt className="text-muted-foreground">Cuota</dt>
-            <dd>{formatTusdm(view.installment)}</dd>
+            <dt className="text-muted-foreground">{en ? "Installment" : "Cuota"}</dt>
+            <dd>{formatTusdm(view.installment, locale)}</dd>
           </div>
           <div className="flex justify-between">
-            <dt className="text-muted-foreground">Cuotas pagadas</dt>
+            <dt className="text-muted-foreground">{en ? "Paid installments" : "Cuotas pagadas"}</dt>
             <dd>{view.paid.toString()}</dd>
           </div>
           <div>
             <div className="flex justify-between">
-              <dt className="text-muted-foreground">Participación</dt>
+              <dt className="text-muted-foreground">{en ? "Equity" : "Participación"}</dt>
               <dd>
-                {formatTusdm(view.equity)} / {formatTusdm(view.target)}
+                {formatTusdm(view.equity, locale)} / {formatTusdm(view.target, locale)}
               </dd>
             </div>
             <div
@@ -190,19 +223,21 @@ export function TenantPanel({
               aria-valuenow={progress}
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-label="Progreso hacia la meta"
+              aria-label={en ? "Progress toward target" : "Progreso hacia la meta"}
             >
               <div className="h-2 rounded-full bg-[#2f6aa8]" style={{ width: `${progress}%` }} />
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
-              {installmentsLeftText(installmentsLeft(view))}
+              {installmentsLeftText(installmentsLeft(view), locale)}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Tus{" "}
+              {en ? "Your " : "Tus "}
               <a className="underline" href={scanUrl("token", view.equityUnit)} target="_blank" rel="noreferrer">
-                tokens de participación
+                {en ? "equity tokens" : "tokens de participación"}
               </a>{" "}
-              están en tu Lace (Lace los muestra sin decimales).
+              {en
+                ? "are in your Lace wallet (Lace displays them without decimals)."
+                : "están en tu Lace (Lace los muestra sin decimales)."}
             </p>
           </div>
         </dl>
@@ -212,39 +247,46 @@ export function TenantPanel({
 
       <div ref={actionsRef} className="mt-6 flex flex-wrap items-center gap-3">
         {!activeTenant ? (
-          <Button onClick={connect}>Conectar Lace</Button>
+          <Button onClick={connect}>{en ? "Connect Lace" : "Conectar Lace"}</Button>
         ) : (
           <>
             <GlassActionButton
               material="tinted"
               className="bg-neutral-900 text-white transition-colors duration-300 data-[state=success]:bg-[#30d158] data-[state=success]:text-neutral-950 dark:bg-white dark:text-neutral-900 dark:data-[state=success]:bg-[#30d158] dark:data-[state=success]:text-neutral-950"
               disabled={!view || busy === "exit" || payCheck?.ok === false}
-              pendingLabel="Pagando…"
-              successLabel="Cuota pagada"
-              errorLabel="No se pagó · Reintentar"
+              pendingLabel={en ? "Paying…" : "Pagando…"}
+              successLabel={en ? "Installment paid" : "Cuota pagada"}
+              errorLabel={en ? "Payment failed · Retry" : "No se pagó · Reintentar"}
               resetAfter={2400}
               icon={<ArrowUp strokeWidth={2} />}
               onAction={pay}
-              onActionError={(err) =>
-                toast.error("No se pudo pagar la cuota", {
-                  description: friendlyError(err),
+              onActionError={(err) => {
+                const l = getLocale();
+                toast.error(l === "en" ? "Could not pay installment" : "No se pudo pagar la cuota", {
+                  description: friendlyError(err, l),
                   duration: 8000,
-                })
-              }
+                });
+              }}
               sweep={{
                 from: "center",
                 colors: SWEEP_GREEN,
                 change: commitPay,
               }}
             >
-              Pagar cuota
+              {en ? "Pay installment" : "Pagar cuota"}
             </GlassActionButton>
             <Button
               variant="outline"
               disabled={busy !== null}
               onClick={() => void exit()}
             >
-              {busy === "exit" ? "Saliendo…" : "Salir del contrato"}
+              {busy === "exit"
+                ? en
+                  ? "Exiting…"
+                  : "Saliendo…"
+                : en
+                  ? "Exit lease"
+                  : "Salir del contrato"}
             </Button>
           </>
         )}
@@ -260,16 +302,16 @@ export function TenantPanel({
       )}
       {txHash && (
         <p className="mt-4 text-sm">
-          Transacción enviada.{" "}
+          {en ? "Transaction sent. " : "Transacción enviada. "}
           <a
             className="underline"
             href={scanUrl("transaction", txHash)}
             target="_blank"
             rel="noreferrer"
           >
-            Ver en Cardanoscan
+            {en ? "View on Cardanoscan" : "Ver en Cardanoscan"}
           </a>
-          {busy && " Esperando confirmación…"}
+          {busy && (en ? " Awaiting confirmation…" : " Esperando confirmación…")}
         </p>
       )}
     </article>

@@ -17,11 +17,14 @@ import {
 import { PilotInvest } from "@/components/demo/pilot-invest";
 import { financingStatus } from "@/lib/invest";
 import { fundAddress, readLease, type LeaseView } from "@/lib/lease-client";
-import { PILOTS, type Pilot } from "@/lib/pilots";
+import { useLocale, type Locale } from "@/lib/locale";
+import { PILOTS, pilotCopy, type Pilot } from "@/lib/pilots";
 
-const usd = (n: number) => `USD ${n.toLocaleString("es-AR")}`;
+const usd = (n: number, locale: Locale) =>
+  `USD ${n.toLocaleString(locale === "en" ? "en-US" : "es-AR")}`;
 
-// undefined = loading, null = lease ended, string = read error.
+// undefined = loading, null = lease ended, { error } = read error.
+type RawLeaseRead = LeaseView | null | undefined | { error: unknown };
 type LeaseRead = LeaseView | null | undefined | string;
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -36,37 +39,54 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 function PilotDetails({
   pilot,
   lease,
+  locale,
   onPhotos,
   onInvest,
 }: {
   pilot: Pilot;
   lease: LeaseRead;
+  locale: Locale;
   onPhotos: () => void;
   onInvest: () => void;
 }) {
-  const financing = financingStatus(lease, fundAddress());
+  const en = locale === "en";
+  const copy = pilotCopy(pilot, locale);
+  const financing = financingStatus(lease, fundAddress(), locale);
+
   return (
     // Open on arrival so the investor sees the numbers first; native <details> still lets them fold it.
     <details open className="group text-sm">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 select-none">
-        <span>Datos y contrato</span>
+        <span>{en ? "Details & contract" : "Datos y contrato"}</span>
         <span aria-hidden="true" className="transition-transform group-open:rotate-180">
           ▾
         </span>
       </summary>
-      <p className="mt-3 text-white/70">{pilot.description}</p>
+      <p className="mt-3 text-white/70">{copy.description}</p>
       <dl className="mt-3 space-y-2">
-        <Row label="Precio de referencia">{usd(pilot.priceUsd)}</Row>
+        <Row label={en ? "Reference price" : "Precio de referencia"}>
+          {usd(pilot.priceUsd, locale)}
+        </Row>
         {typeof lease === "object" && lease !== null && (
           <>
-            <Row label="Cuota en testnet">{formatTusdm(lease.installment)}</Row>
-            <Row label="Cuotas pagadas">{lease.paid.toString()}</Row>
-            <Row label="Próxima cuota vence">{new Date(Number(lease.due)).toLocaleDateString("es-AR")}</Row>
-            <Row label="Alquiler al fondo">{formatTusdm(lease.rentTotal)}</Row>
-            <Row label="Ahorro del inquilino">
-              {formatTusdm(lease.equity)} de {formatTusdm(lease.target)}
+            <Row label={en ? "Testnet installment" : "Cuota en testnet"}>
+              {formatTusdm(lease.installment, locale)}
             </Row>
-            <Row label="Contrato">
+            <Row label={en ? "Paid installments" : "Cuotas pagadas"}>
+              {lease.paid.toString()}
+            </Row>
+            <Row label={en ? "Next payment due" : "Próxima cuota vence"}>
+              {new Date(Number(lease.due)).toLocaleDateString(en ? "en-US" : "es-AR")}
+            </Row>
+            <Row label={en ? "Rent to fund" : "Alquiler al fondo"}>
+              {formatTusdm(lease.rentTotal, locale)}
+            </Row>
+            <Row label={en ? "Tenant savings" : "Ahorro del inquilino"}>
+              {en
+                ? `${formatTusdm(lease.equity, locale)} of ${formatTusdm(lease.target, locale)}`
+                : `${formatTusdm(lease.equity, locale)} de ${formatTusdm(lease.target, locale)}`}
+            </Row>
+            <Row label={en ? "Contract" : "Contrato"}>
               <a
                 className="font-mono underline"
                 href={scanUrl("address", lease.escrowAddress)}
@@ -80,23 +100,29 @@ function PilotDetails({
         )}
       </dl>
       {lease === undefined && (
-        <p className="mt-3 text-white/60">Leyendo el contrato en preprod…</p>
+        <p className="mt-3 text-white/60">
+          {en ? "Reading contract on preprod…" : "Leyendo el contrato en preprod…"}
+        </p>
       )}
       {lease === null &&
         (pilot.completedTx ? (
           <p className="mt-3">
-            Completado · meta de ahorro alcanzada. Llave y escritura: fuera de la cadena.{" "}
+            {en
+              ? "Completed · savings target reached. Keys & deed: off-chain. "
+              : "Completado · meta de ahorro alcanzada. Llave y escritura: fuera de la cadena. "}
             <a
               className="underline"
               href={scanUrl("transaction", pilot.completedTx)}
               target="_blank"
               rel="noreferrer"
             >
-              Ver cierre
+              {en ? "View completion" : "Ver cierre"}
             </a>
           </p>
         ) : (
-          <p className="mt-3 text-white/60">Este contrato ya terminó.</p>
+          <p className="mt-3 text-white/60">
+            {en ? "This lease has already ended." : "Este contrato ya terminó."}
+          </p>
         ))}
       {typeof lease === "string" && (
         <p className="mt-3 text-red-300">{lease}</p>
@@ -107,22 +133,33 @@ function PilotDetails({
         disabled={!financing.open}
         onClick={onInvest}
       >
-        Invertir
+        {en ? "Invest" : "Invertir"}
       </button>
       <button
         type="button"
         className="mt-2 w-full rounded-full border border-white/30 px-3 py-1.5 text-xs hover:bg-white/10"
         onClick={onPhotos}
       >
-        Ver fotos completas
+        {en ? "View full photos" : "Ver fotos completas"}
       </button>
-      <p className="mt-2 text-xs text-white/60">{financing.open ? "Financiación abierta" : financing.reason}</p>
+      <p className="mt-2 text-xs text-white/60">
+        {financing.open ? (en ? "Financing open" : "Financiación abierta") : financing.reason}
+      </p>
     </details>
   );
 }
 
+function resolveLease(raw: RawLeaseRead, locale: Locale): LeaseRead {
+  if (raw && typeof raw === "object" && "error" in raw) {
+    return friendlyError(raw.error, locale);
+  }
+  return raw;
+}
+
 export function PropertiesPanel({ onTx }: { onTx?: (hash: string) => void }) {
-  const [leases, setLeases] = useState<Record<string, LeaseRead>>({});
+  const locale = useLocale();
+  const en = locale === "en";
+  const [rawLeases, setRawLeases] = useState<Record<string, RawLeaseRead>>({});
   const [investing, setInvesting] = useState<string | null>(null);
   const [shown, setShown] = useState<Pilot | null>(null);
   const photos = useRef<HTMLDialogElement>(null);
@@ -134,42 +171,49 @@ export function PropertiesPanel({ onTx }: { onTx?: (hash: string) => void }) {
   useEffect(() => {
     for (const pilot of PILOTS) {
       readLease(undefined, pilot.seed).then(
-        (view) => setLeases((prev) => ({ ...prev, [pilot.id]: view })),
-        (err) =>
-          setLeases((prev) => ({ ...prev, [pilot.id]: friendlyError(err) })),
+        (view) => setRawLeases((prev) => ({ ...prev, [pilot.id]: view })),
+        (err) => setRawLeases((prev) => ({ ...prev, [pilot.id]: { error: err } })),
       );
     }
   }, []);
 
   // Residents of the open leases: their wallets do not invest in the fund that finances their home.
   const tenants = PILOTS.flatMap((p) => {
-    const l = leases[p.id];
-    return typeof l === "object" && l !== null ? [{ name: p.name, resident: l.resident }] : [];
+    const l = resolveLease(rawLeases[p.id], locale);
+    return typeof l === "object" && l !== null
+      ? [{ name: pilotCopy(p, locale).name, resident: l.resident }]
+      : [];
   });
+
+  const shownCopy = shown ? pilotCopy(shown, locale) : null;
 
   return (
     <div className="space-y-4">
       <LiquidGlassHelixCarousel
-        galleries={PILOTS.map((p) => ({
-          label: `${p.name} · ${p.zone}`,
-          images: p.photos,
-          details: (
-            <PilotDetails
-              pilot={p}
-              lease={leases[p.id]}
-              onPhotos={() => setShown(p)}
-              onInvest={() => setInvesting(p.id)}
-            />
-          ),
-          overlay: (() => {
-            const lease = leases[p.id];
-            if (investing !== p.id || typeof lease !== "object" || lease === null) return undefined;
-            return (
-              <PilotInvest pilot={p} lease={lease} tenants={tenants} onClose={() => setInvesting(null)} onTx={onTx} />
-            );
-          })(),
-        }))}
-        title="Elegí una vivienda"
+        galleries={PILOTS.map((p) => {
+          const copy = pilotCopy(p, locale);
+          const lease = resolveLease(rawLeases[p.id], locale);
+          return {
+            label: `${copy.name} · ${copy.zone}`,
+            images: copy.photos,
+            details: (
+              <PilotDetails
+                pilot={p}
+                lease={lease}
+                locale={locale}
+                onPhotos={() => setShown(p)}
+                onInvest={() => setInvesting(p.id)}
+              />
+            ),
+            overlay: (() => {
+              if (investing !== p.id || typeof lease !== "object" || lease === null) return undefined;
+              return (
+                <PilotInvest pilot={p} lease={lease} tenants={tenants} onClose={() => setInvesting(null)} onTx={onTx} />
+              );
+            })(),
+          };
+        })}
+        title={en ? "Choose a property" : "Elegí una vivienda"}
         loop
         className="overflow-hidden rounded-2xl"
         style={
@@ -185,27 +229,27 @@ export function PropertiesPanel({ onTx }: { onTx?: (hash: string) => void }) {
       {/* Outside the carousel: an open deck unmounts when its tour hands off. Escape and the backdrop close it. */}
       <dialog
         ref={photos}
-        aria-label={shown ? `Fotos de ${shown.name}` : undefined}
+        aria-label={shownCopy ? (en ? `Photos of ${shownCopy.name}` : `Fotos de ${shownCopy.name}`) : undefined}
         onClose={() => setShown(null)}
         className="m-auto max-h-[92svh] w-[min(960px,94vw)] rounded-2xl bg-neutral-950 p-0 text-white backdrop:bg-black/80"
         onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
       >
-        {shown && (
+        {shownCopy && (
           <>
             <div className="sticky top-0 flex items-center justify-between bg-neutral-950/90 px-5 py-3 backdrop-blur">
               <p className="font-medium">
-                {shown.name} · {shown.zone}
+                {shownCopy.name} · {shownCopy.zone}
               </p>
               <button
                 type="button"
                 className="text-sm underline"
                 onClick={() => photos.current?.close()}
               >
-                Cerrar
+                {en ? "Close" : "Cerrar"}
               </button>
             </div>
             <div className="space-y-4 px-5 pb-5">
-              {shown.photos.map((photo) => (
+              {shownCopy.photos.map((photo) => (
                 <figure key={photo.src}>
                   {/* eslint-disable-next-line @next/next/no-img-element -- local static photo shown at natural size */}
                   <img
@@ -224,9 +268,9 @@ export function PropertiesPanel({ onTx }: { onTx?: (hash: string) => void }) {
         )}
       </dialog>
       <p className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
-        Abrí una propiedad para ver sus fotos y su contrato. Fotos y precios
-        ilustrativos; los contratos son reales en Cardano preprod y pagan el
-        alquiler al Fondo Aire, con montos escalados en testnet.
+        {en
+          ? "Open a property to view its photos and contract. Photos and prices are illustrative; contracts are live on Cardano preprod and pay rent into the Aire Fund with testnet-scaled amounts."
+          : "Abrí una propiedad para ver sus fotos y su contrato. Fotos y precios ilustrativos; los contratos son reales en Cardano preprod y pagan el alquiler al Fondo Aire, con montos escalados en testnet."}
       </p>
     </div>
   );
