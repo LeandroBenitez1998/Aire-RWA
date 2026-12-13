@@ -38,18 +38,18 @@ describe("pilot properties", { tags: ["demo"] }, () => {
   test("the investor opens a pilot and sees its contract inside the gallery", async ({ app, screen }) => {
     await app.open("/demo");
     await expect(screen.getByRole("heading", "Propiedades", { level: 1 })).toBeVisible();
-    await expect(screen.getByRole("button", /Open Piloto 2/)).toBeVisible();
-    await screen.getByRole("button", /Open Piloto 1/).tap();
+    await expect(screen.getByRole("button", /Open Depto Piloto 2/)).toBeVisible();
+    await screen.getByRole("button", /Open Depto Piloto 1/).tap();
     // Stepping past the last photo loops instead of closing the property.
     for (let i = 0; i < 5; i++) await screen.getByRole("button", "Next photo").tap();
-    await expect(screen.getByRole("region", "Piloto 1 · Zona oeste, GBA")).toBeVisible();
+    await expect(screen.getByRole("region", "Depto Piloto 1 · Caballito")).toBeVisible();
     // The data panel opens on arrival: no tap needed to see the property's numbers.
     // Live lease data needs the chain proxy key, absent in CI; the panel content itself must open.
     await expect(screen.getByText("2 ambientes, 45 m², balcón, terraza y cochera")).toBeVisible();
     // The invest button lives inside the open pilot; it enables only while the lease takes financing.
     await expect(screen.getByRole("button", "Invertir")).toBeVisible();
     await screen.getByRole("button", "Ver fotos completas").tap();
-    await expect(screen.getByRole("dialog", "Fotos de Piloto 1")).toBeVisible();
+    await expect(screen.getByRole("dialog", "Fotos de Depto Piloto 1")).toBeVisible();
   });
 });
 

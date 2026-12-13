@@ -20,8 +20,8 @@ export type Pilot = {
 export const PILOTS: Pilot[] = [
   {
     id: "piloto-1",
-    name: "Piloto 1",
-    zone: "Zona oeste, GBA",
+    name: "Depto Piloto 1",
+    zone: "Caballito",
     description: "2 ambientes, 45 m², balcón, terraza y cochera",
     priceUsd: 60_000,
     photos: [
@@ -34,8 +34,8 @@ export const PILOTS: Pilot[] = [
   },
   {
     id: "piloto-2",
-    name: "Piloto 2",
-    zone: "Zona sur, CABA",
+    name: "Depto Piloto 2",
+    zone: "La Plata",
     description: "3 ambientes, 62 m², balcón con vista",
     priceUsd: 75_000,
     photos: [
