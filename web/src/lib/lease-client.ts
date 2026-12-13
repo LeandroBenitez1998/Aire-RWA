@@ -65,7 +65,7 @@ function contract(wallet: BrowserWallet): LeaseContract {
     wallet,
     settings: settings(),
     payAsset: TUSDM_PREPROD,
-    fundScript: seed === null ? undefined : fundContract(wallet).getScripts(seed).script,
+    fundScript: seed === null || fundManagers() === null ? undefined : fundContract(wallet).getScripts(seed).script,
   });
 }
 
@@ -190,13 +190,40 @@ export function fundSeed(): SeedUtxo | null {
   }
 }
 
+/**
+ * The fund's managers and threshold (NEXT_PUBLIC_FUND_MANAGERS: comma-separated
+ * key hashes; NEXT_PUBLIC_FUND_THRESHOLD). They are fund parameters: with
+ * the seed they set the fund's address. Null when unset.
+ */
+export function fundManagers(): { managers: string[]; threshold: number } | null {
+  const managers = (process.env.NEXT_PUBLIC_FUND_MANAGERS ?? "")
+    .split(",")
+    .map((k) => k.trim())
+    .filter((k) => k !== "");
+  const threshold = Number(process.env.NEXT_PUBLIC_FUND_THRESHOLD ?? "");
+  return managers.length > 0 && Number.isInteger(threshold) ? { managers, threshold } : null;
+}
+
 function fundContract(wallet: BrowserWallet): FundContract {
-  return new FundContract({ provider: chain(), network: "preprod", wallet, payAsset: TUSDM_PREPROD, settings: settings() });
+  const params = fundManagers();
+  if (params === null) throw new Error("Falta configurar NEXT_PUBLIC_FUND_MANAGERS y NEXT_PUBLIC_FUND_THRESHOLD");
+  return new FundContract({
+    provider: chain(),
+    network: "preprod",
+    wallet,
+    payAsset: TUSDM_PREPROD,
+    settings: settings(),
+    ...params,
+  });
 }
 
 export type FundView = {
-  /** tUSDM in the fund's state UTxO: every rent payment grows it in the same transaction. */
+  /** tUSDM cash in the fund's state UTxO: every rent payment grows it in the same transaction. */
   assets: bigint;
+  /** tUSDM paid for homes, counted at cost until sold. */
+  deployed: bigint;
+  /** What shares are priced against: cash + deployed. */
+  value: bigint;
   shares: bigint;
   /** Fund script address: a lease whose treasury is this pays rent to the fund. */
   address: string;
@@ -206,11 +233,18 @@ export type FundView = {
 /** Fund totals read without a wallet; null when NEXT_PUBLIC_FUND_SEED is unset or the fund was never opened. */
 export async function readFund(): Promise<FundView | null> {
   const seed = fundSeed();
-  if (seed === null) return null;
+  if (seed === null || fundManagers() === null) return null;
   await probeChain();
   const fund = await fundContract(undefined as unknown as BrowserWallet).read(seed);
   if (fund === undefined) return null;
-  return { assets: fund.assets, shares: fund.shares, address: fund.scripts.address, shareUnit: fund.scripts.shareUnit };
+  return {
+    assets: fund.assets,
+    deployed: fund.deployed,
+    value: fund.assets + fund.deployed,
+    shares: fund.shares,
+    address: fund.scripts.address,
+    shareUnit: fund.scripts.shareUnit,
+  };
 }
 
 export type Investor = { wallet: BrowserWallet; fund: FundContract; address: string };

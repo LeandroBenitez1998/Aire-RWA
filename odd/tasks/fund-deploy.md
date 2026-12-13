@@ -19,9 +19,9 @@ Assumption: positions live in the fund datum (`Pairs<lease script hash, principa
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S1-S6 | inline | pending | |
-| T2 | S7 off-chain + devnet | inline | pending | |
-| T3 | S7 preprod + web | inline | pending | |
+| T1 | S1-S6 | inline | done | d422349, 12875fe (review fixes) |
+| T2 | S7 off-chain + devnet + web compile | inline | in progress | |
+| T3 | S7 preprod + web env | inline | pending | |
 
 T1 = spec/fund.md + spec/rent-to-own.md + fund.ak + lease.ak + aire.ak + Aiken tests (RED first). Risk: items 1, 2 (custody of investor funds), 3 (LeaseDatum and fund parameters change; every address changes).
 
@@ -30,3 +30,5 @@ T1 = spec/fund.md + spec/rent-to-own.md + fund.ak + lease.ak + aire.ak + Aiken t
 - L1 (2026-12-12) user: "hagamos un plan para implementar esto: Deberían ir on-chain / Cómo sale la plata del fondo para comprar la casa. ... Hace falta una acción Deploy que: requiera multisig; mande la plata solo a un destino declarado, por ejemplo el lease o la propiedad; registre lo invertido en el estado, para que el precio de la cuotaparte no se desplome cuando sale el capital: precio = (caja + capital invertido) / cuotapartes."
 - L2 user chose "a" (Default: at cost until sale, Settle with multisig).
 - L3 user: "Se entiende y llevesmolo aca bo". Branch created from PR #5 head (2c43250) because PR #5 is still open.
+- L4 T1: 141 Aiken checks green; mutation run (10 guards removed one at a time) each caught by a test. Independent verifier: no blockers, S1-S6 met; advisories A1 (terms from an output without the NFT), A2 (script seller could be the fund state), A3 (duplicate manager counted twice), A4 (withdraw could pose as financing) fixed in 12875fe with regression tests, each confirmed by mutation. A5-A8 documented as known limits in spec/fund.md.
+- L5 T2: off-chain `fund-datum.ts` (datum + redeemers shared by fund and lease), FundContract managers/threshold + `settle`, lease Open builds the Deploy, Complete drops the position, CLI `lease-open ... [principal seller]`, `fund-settle`, env FUND_MANAGERS / FUND_THRESHOLD / MANAGER_MNEMONICS. Web reads NEXT_PUBLIC_FUND_MANAGERS / NEXT_PUBLIC_FUND_THRESHOLD and prices at cash + deployed. Old preprod leases (10-field datum) no longer decode: web must move to the new preprod scripts (T3) before merge.

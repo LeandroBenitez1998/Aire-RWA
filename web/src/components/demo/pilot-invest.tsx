@@ -136,14 +136,14 @@ export function PilotInvest({
 
   const sending = busy === "deposit" || busy === "withdraw";
   const parsed = parseTusdm(amount);
-  const minted = fund ? mintPreview(parsed, fund.assets, fund.shares) : 0n;
+  const minted = fund ? mintPreview(parsed, fund.value, fund.shares) : 0n;
   const check = checkInvestment({
     amount: parsed,
     balance: balances?.tusdm ?? 0n,
     ada: balances?.ada ?? 0n,
     shares: minted,
   });
-  const exitValue = balances && fund ? holdingValue(balances.shares, fund.assets, fund.shares) : 0n;
+  const exitValue = balances && fund ? holdingValue(balances.shares, fund.value, fund.shares) : 0n;
   const progress = lease.target > 0n ? Number((lease.equity * 100n) / lease.target) : 0;
 
   return (
@@ -202,9 +202,9 @@ export function PilotInvest({
               <dl className="mt-4 space-y-2 border-t border-white/15 pt-4">
                 {fund ? (
                   <>
-                    <Row label="Total en el fondo">{formatTusdm(fund.assets)}</Row>
+                    <Row label="Total en el fondo">{formatTusdm(fund.value)}</Row>
                     <Row label="Valor de la cuotaparte">
-                      {sharePrice(fund.assets, fund.shares).toLocaleString("es-AR", { maximumFractionDigits: 4 })} tUSDM
+                      {sharePrice(fund.value, fund.shares).toLocaleString("es-AR", { maximumFractionDigits: 4 })} tUSDM
                     </Row>
                     <Row label="Contrato del fondo">
                       <a className="font-mono underline" href={scanUrl("address", fund.address)} target="_blank" rel="noreferrer">
