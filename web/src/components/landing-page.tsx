@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ExternalLink, LineChart, Lock, PauseCircle, ShieldCheck } from "lucide-react";
 import { CloudShader } from "@/components/ui/cloud-shader";
@@ -10,22 +9,19 @@ import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import InkOrbitFeatures from "@/components/ui/ink-orbit-features";
 import { TokenizationComparison } from "@/components/tokenization-comparison";
-import { LANDING_COPY, type Locale } from "@/lib/landing-i18n";
+import { LANDING_COPY } from "@/lib/landing-i18n";
+import { useLocale } from "@/lib/locale";
 import { REPO, code } from "@/lib/links";
 
 const GUARANTEE_ICONS = [Lock, PauseCircle, ShieldCheck, LineChart] as const;
 
 export function LandingPage() {
-  const [locale, setLocale] = useState<Locale>("es");
+  const locale = useLocale();
   const copy = LANDING_COPY[locale];
-
-  useEffect(() => {
-    document.documentElement.lang = locale;
-  }, [locale]);
 
   return (
     <main className="flex-1">
-      <SiteHeader locale={locale} onLocaleChange={setLocale} />
+      <SiteHeader />
       <section className="relative isolate flex min-h-svh items-center overflow-hidden bg-[#3a78b8]">
         <CloudShader
           className="absolute inset-0 -z-10 min-h-0"
@@ -148,7 +144,7 @@ export function LandingPage() {
         <p className="mt-3 max-w-3xl text-muted-foreground">{copy.nextStep.body}</p>
       </section>
 
-      <TokenizationComparison locale={locale} />
+      <TokenizationComparison />
 
       <section className="mx-auto max-w-6xl px-6 py-24">
         <div className="rounded-3xl bg-[#0b2547] p-10 text-white">
@@ -183,7 +179,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      <SiteFooter locale={locale} />
+      <SiteFooter />
     </main>
   );
 }

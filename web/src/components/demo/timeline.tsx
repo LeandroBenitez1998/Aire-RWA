@@ -1,22 +1,29 @@
+"use client";
+
 import { Activity, ArrowUpRight, CheckCircle, FileText } from "lucide-react";
 import { scanUrl } from "@/lib/format";
 import type { TimelineEntry } from "@/lib/demo-model";
+import { useLocale } from "@/lib/locale";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 // Adapted from Settings64 (shadcn billing-history table) to on-chain activity. Entries only
 // carry a label + tx hash (no date/amount is fetched), and every listed tx is already
-// confirmed on-chain, so the columns are Movimiento / Transacción / Confirmada.
+// confirmed on-chain, so the columns are Event / Transaction / Status.
 export function Timeline({
   entries,
   error,
-  title = "Línea de tiempo on-chain",
+  title,
 }: {
   entries: TimelineEntry[] | null;
   error: string | null;
   title?: string;
 }) {
+  const locale = useLocale();
+  const en = locale === "en";
+  const heading = title ?? (en ? "On-chain timeline" : "Línea de tiempo on-chain");
+
   return (
     <section className="mt-6">
       <div className="flex flex-col gap-6">
@@ -25,9 +32,11 @@ export function Timeline({
             <Activity className="mr-1 size-3" />
             On-chain · Cardano preprod
           </Badge>
-          <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+          <h2 className="text-xl font-semibold tracking-tight">{heading}</h2>
           <p className="text-sm text-muted-foreground">
-            Cada paso es una transacción en Cardano preprod. Abrila y verificala.
+            {en
+              ? "Each step is a Cardano preprod transaction. Open and verify it."
+              : "Cada paso es una transacción en Cardano preprod. Abrila y verificala."}
           </p>
         </div>
 
@@ -36,22 +45,28 @@ export function Timeline({
             {error}
           </p>
         ) : entries === null ? (
-          <p className="text-sm text-muted-foreground">Leyendo la blockchain…</p>
+          <p className="text-sm text-muted-foreground">
+            {en ? "Reading blockchain…" : "Leyendo la blockchain…"}
+          </p>
         ) : entries.length === 0 ? (
           <div className="flex flex-col items-center gap-3 rounded-lg border bg-card p-8 text-center">
             <FileText className="size-12 text-muted-foreground" />
-            <p className="text-muted-foreground">Todavía no hay transacciones.</p>
+            <p className="text-muted-foreground">
+              {en ? "No transactions yet." : "Todavía no hay transacciones."}
+            </p>
           </div>
         ) : (
           <div className="overflow-hidden rounded-lg border bg-card">
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/50">
-                  <TableHead className="px-4">Movimiento</TableHead>
-                  <TableHead className="px-4">Transacción</TableHead>
-                  <TableHead className="px-4 text-center">Estado</TableHead>
+                  <TableHead className="px-4">{en ? "Event" : "Movimiento"}</TableHead>
+                  <TableHead className="px-4">{en ? "Transaction" : "Transacción"}</TableHead>
+                  <TableHead className="px-4 text-center">{en ? "Status" : "Estado"}</TableHead>
                   <TableHead className="w-12 px-4 text-right">
-                    <span className="sr-only">Ver en Cardanoscan</span>
+                    <span className="sr-only">
+                      {en ? "View on Cardanoscan" : "Ver en Cardanoscan"}
+                    </span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -69,7 +84,7 @@ export function Timeline({
                         className="border-emerald-500/20 bg-emerald-500/10 font-normal text-emerald-600"
                       >
                         <CheckCircle className="size-3" />
-                        Confirmada
+                        {en ? "Confirmed" : "Confirmada"}
                       </Badge>
                     </TableCell>
                     <TableCell className="px-4 text-right">
@@ -82,7 +97,11 @@ export function Timeline({
                             href={scanUrl("transaction", e.txHash)}
                             target="_blank"
                             rel="noreferrer"
-                            aria-label={`Ver ${e.label} en Cardanoscan`}
+                            aria-label={
+                              en
+                                ? `View ${e.label} on Cardanoscan`
+                                : `Ver ${e.label} en Cardanoscan`
+                            }
                           />
                         }
                       >

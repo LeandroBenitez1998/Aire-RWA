@@ -5,6 +5,7 @@ import { useConnectedAddress } from "@/lib/wallet-session";
 import MagicBento from "@/components/ui/magic-bento";
 import { fundYield, sharePrice } from "@/lib/demo-model";
 import { formatTusdm, friendlyError, scanUrl } from "@/lib/format";
+import { getLocale, useLocale, type Locale } from "@/lib/locale";
 import { toast } from "@/components/liquid-glass/glass-toast";
 import { holdingValue, yieldSources, type YieldRow } from "@/lib/invest";
 import {
@@ -17,23 +18,35 @@ import {
   type Investor,
   type LeaseView,
 } from "@/lib/lease-client";
-import { PILOTS } from "@/lib/pilots";
+import { PILOTS, pilotCopy } from "@/lib/pilots";
 
 const POLL_MS = 10_000;
 const POLL_TRIES = 18; // ~3 minutes
 
-// undefined = loading, null = lease ended, string = read error.
+// undefined = loading, null = lease ended, { error } = read error.
+type RawLeaseRead = LeaseView | null | undefined | { error: unknown };
 type LeaseRead = LeaseView | null | undefined | string;
 
-const pct = (n: number) => `${(n * 100).toLocaleString("es-AR", { maximumFractionDigits: 2 })}%`;
-const shareCount = (n: bigint) => formatTusdm(n).replace(" tUSDM", "");
+const pct = (n: number, locale: Locale) =>
+  `${(n * 100).toLocaleString(locale === "en" ? "en-US" : "es-AR", { maximumFractionDigits: 2 })}%`;
+const shareCount = (n: bigint, locale: Locale) =>
+  formatTusdm(n, locale).replace(" tUSDM", "");
 
-const STATUS_TEXT: Record<YieldRow["status"], string> = {
-  activo: "Paga alquiler al fondo",
-  terminado: "Contrato terminado: ya no paga alquiler",
-  "fuera del fondo": "Su alquiler no va al fondo",
-  leyendo: "Leyendo el contrato…",
-  error: "No pudimos leer el contrato",
+const STATUS_TEXT: Record<Locale, Record<YieldRow["status"], string>> = {
+  es: {
+    activo: "Paga alquiler al fondo",
+    terminado: "Contrato terminado: ya no paga alquiler",
+    "fuera del fondo": "Su alquiler no va al fondo",
+    leyendo: "Leyendo el contrato…",
+    error: "No pudimos leer el contrato",
+  },
+  en: {
+    activo: "Pays rent to the fund",
+    terminado: "Lease completed: no longer paying rent",
+    "fuera del fondo": "Its rent does not go to the fund",
+    leyendo: "Reading contract…",
+    error: "Could not read contract",
+  },
 };
 
 function Card({ label, children }: { label: string; children: ReactNode }) {
@@ -46,26 +59,36 @@ function Card({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** Horizontal bars: rent each property has paid into the fund, with the holder's cut of the next installment. */
-function YieldChart({ rows }: { rows: YieldRow[] }) {
+function YieldChart({ rows, locale }: { rows: YieldRow[]; locale: Locale }) {
+  const en = locale === "en";
   const max = rows.reduce((m, r) => (r.rentCollected !== null && r.rentCollected > m ? r.rentCollected : m), 0n);
+
   return (
-    <ul className="flex flex-col gap-4" aria-label="Alquiler cobrado por propiedad">
+    <ul
+      className="flex flex-col gap-4"
+      aria-label={en ? "Rent collected per property" : "Alquiler cobrado por propiedad"}
+    >
       {rows.map((row) => {
         const width = row.rentCollected !== null && max > 0n ? Number((row.rentCollected * 1000n) / max) / 10 : 0;
         const active = row.status === "activo";
+        const statusLabel = STATUS_TEXT[locale][row.status];
         return (
           <li
             key={row.name}
             // ponytail: native tooltip as the hover layer; swap for a custom one if the chart grows.
             title={
               row.rentCollected !== null
-                ? `${row.name}: ${formatTusdm(row.rentCollected)} de alquiler cobrado`
-                : `${row.name}: ${STATUS_TEXT[row.status]}`
+                ? en
+                  ? `${row.name}: ${formatTusdm(row.rentCollected, locale)} rent collected`
+                  : `${row.name}: ${formatTusdm(row.rentCollected, locale)} de alquiler cobrado`
+                : `${row.name}: ${statusLabel}`
             }
           >
             <div className="flex items-baseline justify-between gap-3">
               <span className="font-medium">{row.name}</span>
-              <span className="tabular-nums">{row.rentCollected !== null ? formatTusdm(row.rentCollected) : "—"}</span>
+              <span className="tabular-nums">
+                {row.rentCollected !== null ? formatTusdm(row.rentCollected, locale) : "—"}
+              </span>
             </div>
             <div className="mt-1.5 h-2 rounded-full bg-white/10">
               {width > 0 && (
@@ -76,8 +99,12 @@ function YieldChart({ rows }: { rows: YieldRow[] }) {
               )}
             </div>
             <p className="mt-1.5 text-xs text-white/60">
-              {STATUS_TEXT[row.status]}
-              {active && row.yourCut > 0n && ` · cada cuota nueva te suma ${formatTusdm(row.yourCut)}`}
+              {statusLabel}
+              {active &&
+                row.yourCut > 0n &&
+                (en
+                  ? ` · each new installment adds ${formatTusdm(row.yourCut, locale)} to you`
+                  : ` · cada cuota nueva te suma ${formatTusdm(row.yourCut, locale)}`)}
             </p>
           </li>
         );
@@ -86,24 +113,33 @@ function YieldChart({ rows }: { rows: YieldRow[] }) {
   );
 }
 
+function resolveLease(raw: RawLeaseRead, locale: Locale): LeaseRead {
+  if (raw && typeof raw === "object" && "error" in raw) {
+    return friendlyError(raw.error, locale);
+  }
+  return raw;
+}
+
 export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
+  const locale = useLocale();
+  const en = locale === "en";
   const [fund, setFund] = useState<FundView | null | undefined>(undefined);
-  const [leases, setLeases] = useState<Record<string, LeaseRead>>({});
+  const [rawLeases, setRawLeases] = useState<Record<string, RawLeaseRead>>({});
   const [investor, setInvestor] = useState<Investor | null>(null);
   const [held, setHeld] = useState(0n);
   const [busy, setBusy] = useState<"connect" | "withdraw" | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
     readFund().then(setFund, (err) => {
       setFund(null);
-      setError(friendlyError(err));
+      setError(err);
     });
     for (const pilot of PILOTS) {
       readLease(undefined, pilot.seed).then(
-        (view) => setLeases((prev) => ({ ...prev, [pilot.id]: view })),
-        (err) => setLeases((prev) => ({ ...prev, [pilot.id]: friendlyError(err) })),
+        (view) => setRawLeases((prev) => ({ ...prev, [pilot.id]: view })),
+        (err) => setRawLeases((prev) => ({ ...prev, [pilot.id]: { error: err } })),
       );
     }
   }, []);
@@ -130,7 +166,7 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
       setInvestor(who);
       await loadHeld(who, fund);
     } catch (err) {
-      setError(friendlyError(err));
+      setError(err);
     } finally {
       setBusy(null);
     }
@@ -155,25 +191,48 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
           // Withdraw takes every share. Lace's balance lags the chain by a few seconds,
           // so the chain's answer wins instead of asking the wallet again.
           setHeld(0n);
-          toast.success("Retiro acreditado en tu wallet", {
-            description: `Recibiste ${formatTusdm(payout)} del Fondo Aire.`,
-            action: { label: "Ver en Cardanoscan", onAction: () => window.open(scanUrl("transaction", hash), "_blank") },
-          });
+          const l = getLocale();
+          toast.success(
+            l === "en" ? "Withdrawal credited to your wallet" : "Retiro acreditado en tu wallet",
+            {
+              description:
+                l === "en"
+                  ? `You received ${formatTusdm(payout, l)} from the Aire Fund.`
+                  : `Recibiste ${formatTusdm(payout, l)} del Fondo Aire.`,
+              action: {
+                label: l === "en" ? "View on Cardanoscan" : "Ver en Cardanoscan",
+                onAction: () => window.open(scanUrl("transaction", hash), "_blank"),
+              },
+            },
+          );
           break;
         }
       }
     } catch (err) {
-      setError(friendlyError(err));
+      setError(err);
     } finally {
       setBusy(null);
     }
   }
 
-  if (fund === undefined) return <p className="text-sm text-muted-foreground">Leyendo el fondo en preprod…</p>;
+  const errorText = error ? friendlyError(error, locale) : null;
+
+  if (fund === undefined) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {en ? "Reading fund on preprod…" : "Leyendo el fondo en preprod…"}
+      </p>
+    );
+  }
   if (fund === null) {
     return (
       <article className="rounded-2xl border p-6 text-sm">
-        <p>{error ?? "El fondo no está configurado (NEXT_PUBLIC_FUND_SEED)."}</p>
+        <p>
+          {errorText ??
+            (en
+              ? "The fund is not configured (NEXT_PUBLIC_FUND_SEED)."
+              : "El fondo no está configurado (NEXT_PUBLIC_FUND_SEED).")}
+        </p>
       </article>
     );
   }
@@ -182,7 +241,10 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
   const value = holdingValue(activeHeld, fund.value, fund.shares);
   const part = fund.shares > 0n ? Number(activeHeld) / Number(fund.shares) : 0;
   const rows = yieldSources(
-    PILOTS.map((p) => ({ name: `${p.name} · ${p.zone}`, lease: leases[p.id] })),
+    PILOTS.map((p) => {
+      const c = pilotCopy(p, locale);
+      return { name: `${c.name} · ${c.zone}`, lease: resolveLease(rawLeases[p.id], locale) };
+    }),
     fund.address,
     { held: activeHeld, total: fund.shares },
   );
@@ -191,31 +253,41 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
   const cutNext = rows.reduce((sum, r) => sum + r.yourCut, 0n);
 
   const position = (
-    <Card label="Tu posición">
+    <Card label={en ? "Your position" : "Tu posición"}>
       {!activeInvestor ? (
         <>
-          <p className="text-white/70">Conectá Lace (preprod) para ver tus cuotapartes y retirarlas.</p>
+          <p className="text-white/70">
+            {en
+              ? "Connect Lace (preprod) to see your fund shares and withdraw them."
+              : "Conectá Lace (preprod) para ver tus cuotapartes y retirarlas."}
+          </p>
           <button
             type="button"
             className="w-fit rounded-full bg-white px-4 py-2 font-medium text-[#0b2547] disabled:opacity-40"
             disabled={busy !== null}
             onClick={() => void connect()}
           >
-            {busy === "connect" ? "Confirmá en Lace…" : "Conectar Lace"}
+            {busy === "connect"
+              ? en
+                ? "Confirm in Lace…"
+                : "Confirmá en Lace…"
+              : en
+                ? "Connect Lace"
+                : "Conectar Lace"}
           </button>
         </>
       ) : (
         <>
-          <p className="text-3xl font-semibold tabular-nums">{formatTusdm(value)}</p>
+          <p className="text-3xl font-semibold tabular-nums">{formatTusdm(value, locale)}</p>
           {/* The wallet address lives in the sidebar; here only what the position is worth. */}
           <dl className="grid grid-cols-2 gap-3 text-xs">
             <div>
-              <dt className="text-white/60">Cuotapartes</dt>
-              <dd className="text-sm">{shareCount(activeHeld)}</dd>
+              <dt className="text-white/60">{en ? "Shares" : "Cuotapartes"}</dt>
+              <dd className="text-sm">{shareCount(activeHeld, locale)}</dd>
             </div>
             <div>
-              <dt className="text-white/60">Del fondo</dt>
-              <dd className="text-sm">{pct(part)}</dd>
+              <dt className="text-white/60">{en ? "Of the fund" : "Del fondo"}</dt>
+              <dd className="text-sm">{pct(part, locale)}</dd>
             </div>
           </dl>
           {activeHeld > 0n ? (
@@ -225,22 +297,38 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
               disabled={busy !== null}
               onClick={() => void withdrawAll()}
             >
-              {busy === "withdraw" ? "Retirando…" : `Retirar todo (${formatTusdm(value)})`}
+              {busy === "withdraw"
+                ? en
+                  ? "Withdrawing…"
+                  : "Retirando…"
+                : en
+                  ? `Withdraw all (${formatTusdm(value, locale)})`
+                  : `Retirar todo (${formatTusdm(value, locale)})`}
             </button>
           ) : (
-            <p className="mt-auto text-white/60">Todavía no tenés cuotapartes: invertí desde una propiedad.</p>
+            <p className="mt-auto text-white/60">
+              {en
+                ? "You don't hold any shares yet: invest from a property card."
+                : "Todavía no tenés cuotapartes: invertí desde una propiedad."}
+            </p>
           )}
         </>
       )}
       {txHash && (
         <p className="text-xs">
           <a className="underline" href={scanUrl("transaction", txHash)} target="_blank" rel="noreferrer">
-            Ver la transacción
+            {en ? "View transaction" : "Ver la transacción"}
           </a>
-          {busy === "withdraw" ? " · esperando confirmación…" : " · también figura en Actividad."}
+          {busy === "withdraw"
+            ? en
+              ? " · awaiting confirmation…"
+              : " · esperando confirmación…"
+            : en
+              ? " · also listed in Activity."
+              : " · también figura en Actividad."}
         </p>
       )}
-      {error && <p className="text-xs text-red-300">{error}</p>}
+      {errorText && <p className="text-xs text-red-300">{errorText}</p>}
     </Card>
   );
 
@@ -268,14 +356,18 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
             colSpan: 2,
             rowSpan: 2,
             content: (
-              <Card label="Qué te genera rendimiento">
+              <Card label={en ? "What generates your yield" : "Qué te genera rendimiento"}>
                 <p className="text-white/70">
-                  El alquiler de cada propiedad entra al fondo y sube el valor de tu cuotaparte.
+                  {en
+                    ? "Rent from each property enters the fund and raises the value of your share."
+                    : "El alquiler de cada propiedad entra al fondo y sube el valor de tu cuotaparte."}
                 </p>
-                <YieldChart rows={rows} />
+                <YieldChart rows={rows} locale={locale} />
                 {activeInvestor && cutNext > 0n && (
                   <p className="mt-auto rounded-xl bg-white/10 px-3 py-2 text-xs">
-                    Si cada propiedad activa paga una cuota más, a vos te suma {formatTusdm(cutNext)}.
+                    {en
+                      ? `If each active property pays one more installment, your cut grows by ${formatTusdm(cutNext, locale)}.`
+                      : `Si cada propiedad activa paga una cuota más, a vos te suma ${formatTusdm(cutNext, locale)}.`}
                   </p>
                 )}
               </Card>
@@ -284,10 +376,17 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
           {
             id: "cuotaparte",
             content: (
-              <Card label="Valor de la cuotaparte">
-                <p className="text-2xl font-semibold tabular-nums">{price.toLocaleString("es-AR", { maximumFractionDigits: 4 })}</p>
+              <Card label={en ? "Share price" : "Valor de la cuotaparte"}>
+                <p className="text-2xl font-semibold tabular-nums">
+                  {price.toLocaleString(en ? "en-US" : "es-AR", { maximumFractionDigits: 4 })}
+                </p>
                 <p className="text-white/70">
-                  tUSDM · <span className="text-[#9cc6f0]">{price >= 1 ? "+" : ""}{pct(price - 1)}</span> desde el inicio
+                  tUSDM ·{" "}
+                  <span className="text-[#9cc6f0]">
+                    {price >= 1 ? "+" : ""}
+                    {pct(price - 1, locale)}
+                  </span>{" "}
+                  {en ? "since launch" : "desde el inicio"}
                 </p>
               </Card>
             ),
@@ -295,9 +394,15 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
           {
             id: "por-cuota",
             content: (
-              <Card label="Rendimiento por ronda de cuotas">
-                <p className="text-2xl font-semibold tabular-nums">{perRound ? pct(perRound.perInstallment) : "—"}</p>
-                <p className="text-white/70">Lo que suma al fondo que paguen todas las propiedades activas.</p>
+              <Card label={en ? "Yield per payment round" : "Rendimiento por ronda de cuotas"}>
+                <p className="text-2xl font-semibold tabular-nums">
+                  {perRound ? pct(perRound.perInstallment, locale) : "—"}
+                </p>
+                <p className="text-white/70">
+                  {en
+                    ? "What all active properties add when paying an installment."
+                    : "Lo que suma al fondo que paguen todas las propiedades activas."}
+                </p>
               </Card>
             ),
           },
@@ -305,32 +410,36 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
             id: "fondo",
             colSpan: 2,
             content: (
-              <Card label="Fondo Aire">
+              <Card label={en ? "Aire Fund" : "Fondo Aire"}>
                 <dl className="space-y-2">
                   <div className="flex justify-between gap-4">
-                    <dt className="text-white/60">Total en el fondo</dt>
-                    <dd className="tabular-nums">{formatTusdm(fund.value)}</dd>
+                    <dt className="text-white/60">{en ? "Total in fund" : "Total en el fondo"}</dt>
+                    <dd className="tabular-nums">{formatTusdm(fund.value, locale)}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-white/60">En caja</dt>
-                    <dd className="tabular-nums">{formatTusdm(fund.assets)}</dd>
+                    <dt className="text-white/60">{en ? "Cash" : "En caja"}</dt>
+                    <dd className="tabular-nums">{formatTusdm(fund.assets, locale)}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-white/60">Invertido en casas (al costo)</dt>
-                    <dd className="tabular-nums">{formatTusdm(fund.deployed)}</dd>
+                    <dt className="text-white/60">
+                      {en ? "Deployed in homes (at cost)" : "Invertido en casas (al costo)"}
+                    </dt>
+                    <dd className="tabular-nums">{formatTusdm(fund.deployed, locale)}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-white/60">Cuotapartes emitidas</dt>
-                    <dd className="tabular-nums">{shareCount(fund.shares)}</dd>
+                    <dt className="text-white/60">
+                      {en ? "Shares issued" : "Cuotapartes emitidas"}
+                    </dt>
+                    <dd className="tabular-nums">{shareCount(fund.shares, locale)}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-white/60">En Cardano</dt>
+                    <dt className="text-white/60">{en ? "On Cardano" : "En Cardano"}</dt>
                     <dd className="flex gap-3">
                       <a className="underline" href={scanUrl("address", fund.address)} target="_blank" rel="noreferrer" title={fund.address}>
-                        Contrato ↗
+                        {en ? "Contract ↗" : "Contrato ↗"}
                       </a>
                       <a className="underline" href={scanUrl("token", fund.shareUnit)} target="_blank" rel="noreferrer">
-                        Cuotaparte ↗
+                        {en ? "Share token ↗" : "Cuotaparte ↗"}
                       </a>
                     </dd>
                   </div>
@@ -341,9 +450,9 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
         ]}
       />
       <p className="text-xs text-muted-foreground">
-        Testnet (preprod), con tokens de prueba: no es una oferta de inversión ni promete rendimientos. El rendimiento
-        sale solo del alquiler que pagan los inquilinos. Rendimiento de referencia: ~12% anual en USD, según la
-        financiación que ofrecen dueños reales.
+        {en
+          ? "Testnet (preprod) with test tokens: not an investment offer and does not guarantee returns. Yield comes solely from tenant rent. Reference yield: ~12% APR in USD, based on seller financing advertised by real owners."
+          : "Testnet (preprod), con tokens de prueba: no es una oferta de inversión ni promete rendimientos. El rendimiento sale solo del alquiler que pagan los inquilinos. Rendimiento de referencia: ~12% anual en USD, según la financiación que ofrecen dueños reales."}
       </p>
     </div>
   );

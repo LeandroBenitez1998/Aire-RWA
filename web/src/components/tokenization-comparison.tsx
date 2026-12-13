@@ -1,9 +1,14 @@
+"use client";
+
 import { Check, X } from "lucide-react";
-import { LANDING_COPY, type Locale } from "@/lib/landing-i18n";
+import { LANDING_COPY } from "@/lib/landing-i18n";
+import { useLocale, type Locale } from "@/lib/locale";
 
 /** Compares fractionalized property tokenization against Aire's credit-flow model. */
-export function TokenizationComparison({ locale = "es" }: { locale?: Locale } = {}) {
-  const c = LANDING_COPY[locale].comparison;
+export function TokenizationComparison({ locale }: { locale?: Locale } = {}) {
+  const storeLocale = useLocale();
+  const activeLocale = locale ?? storeLocale;
+  const c = LANDING_COPY[activeLocale].comparison;
 
   return (
     <section id="casa-vs-credito" className="scroll-mt-24 bg-[#f3f8fd] py-24">

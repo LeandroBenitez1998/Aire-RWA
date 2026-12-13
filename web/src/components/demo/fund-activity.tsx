@@ -5,6 +5,7 @@ import { Timeline } from "@/components/demo/timeline";
 import { fundTimelineEntries, type TimelineEntry } from "@/lib/demo-model";
 import { friendlyError } from "@/lib/format";
 import { fundAddress, leaseAddresses, readTimelineTxs } from "@/lib/lease-client";
+import { useLocale } from "@/lib/locale";
 import { PILOTS } from "@/lib/pilots";
 import { useConnectedAddress } from "@/lib/wallet-session";
 
@@ -13,8 +14,14 @@ import { useConnectedAddress } from "@/lib/wallet-session";
  * plus any the connected wallet signed, so they keep their label after a reload.
  */
 export function FundActivity({ mine }: { mine: string[] }) {
-  const [entries, setEntries] = useState<TimelineEntry[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const locale = useLocale();
+  const en = locale === "en";
+  const [txData, setTxData] = useState<{
+    fundTxs: string[];
+    rent: string[];
+    own: string[];
+  } | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const fund = fundAddress();
   const wallet = useConnectedAddress();
 
@@ -27,12 +34,29 @@ export function FundActivity({ mine }: { mine: string[] }) {
     // ponytail: the wallet's latest 100 txs (one Blockfrost page); page further if investors trade more.
     const walletTxs = wallet ? readTimelineTxs(wallet, "desc") : Promise.resolve<string[]>([]);
     Promise.all([readTimelineTxs(fund), walletTxs, ...escrows.map((a) => readTimelineTxs(a))]).then(
-      ([fundTxs, own, ...rent]) =>
-        setEntries(fundTimelineEntries(fundTxs, new Set(rent.flat()), new Set([...mine, ...own]))),
-      (err: unknown) => setError(friendlyError(err)),
+      ([fundTxs, own, ...rent]) => {
+        setTxData({ fundTxs, own, rent: rent.flat() });
+        setError(null);
+      },
+      (err: unknown) => setError(err),
     );
-  }, [fund, mine, wallet]);
+  }, [fund, wallet]);
 
   if (fund === null) return null;
-  return <Timeline title="Fondo Aire: inversiones y alquiler" entries={entries} error={error} />;
+  const entries: TimelineEntry[] | null = txData
+    ? fundTimelineEntries(
+        txData.fundTxs,
+        new Set(txData.rent),
+        new Set([...mine, ...txData.own]),
+        locale,
+      )
+    : null;
+
+  return (
+    <Timeline
+      title={en ? "Aire Fund: investments & rent" : "Fondo Aire: inversiones y alquiler"}
+      entries={entries}
+      error={error ? friendlyError(error, locale) : null}
+    />
+  );
 }

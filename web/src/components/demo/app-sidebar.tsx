@@ -1,9 +1,13 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, type LucideIcon } from "lucide-react";
 import type { Role } from "@/lib/demo-model";
+import { setLocale, useLocale } from "@/lib/locale";
 import { cn } from "@/lib/utils";
 import { WalletChip } from "@/components/demo/wallet-chip";
+import { LanguageSelectorDropdown } from "@/components/ui/language-selector-dropdown";
 
 export interface NavSection {
   id: string;
@@ -20,6 +24,9 @@ interface AppSidebarProps {
 
 // Left rail on desktop, top bar on mobile. Investors and tenants each see only their own sections.
 export function AppSidebar({ role, sections, active, onSectionChange }: AppSidebarProps) {
+  const locale = useLocale();
+  const en = locale === "en";
+
   return (
     <aside className="flex shrink-0 flex-col gap-4 border-b bg-[#0b2547] p-4 text-white md:sticky md:top-0 md:h-dvh md:w-60 md:border-r md:border-b-0 print:hidden">
       <Link href="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
@@ -27,7 +34,7 @@ export function AppSidebar({ role, sections, active, onSectionChange }: AppSideb
         Aire
       </Link>
 
-      <nav aria-label="Secciones" className="flex gap-1 overflow-x-auto md:flex-col">
+      <nav aria-label={en ? "Sections" : "Secciones"} className="flex gap-1 overflow-x-auto md:flex-col">
         {sections.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -45,7 +52,13 @@ export function AppSidebar({ role, sections, active, onSectionChange }: AppSideb
         ))}
       </nav>
 
-      <div className="md:mt-auto">
+      <div className="space-y-2 md:mt-auto">
+        <LanguageSelectorDropdown
+          value={locale}
+          onChange={setLocale}
+          variant="glass"
+          align="left"
+        />
         <WalletChip />
       </div>
 
@@ -53,7 +66,13 @@ export function AppSidebar({ role, sections, active, onSectionChange }: AppSideb
         href={role === "inversor" ? "/inquilino" : "/demo"}
         className="rounded-md px-3 py-2 text-xs text-white/70 underline-offset-4 hover:text-white hover:underline"
       >
-        {role === "inversor" ? "¿Sos inquilino? Entrá a tu contrato" : "¿Sos inversor? Mirá las propiedades"}
+        {role === "inversor"
+          ? en
+            ? "Are you a tenant? Open your lease"
+            : "¿Sos inquilino? Entrá a tu contrato"
+          : en
+            ? "Are you an investor? Browse properties"
+            : "¿Sos inversor? Mirá las propiedades"}
       </Link>
 
       <Link
@@ -61,7 +80,7 @@ export function AppSidebar({ role, sections, active, onSectionChange }: AppSideb
         className="hidden items-center gap-2 text-sm text-white/60 hover:text-white md:flex"
       >
         <ArrowLeft className="size-4" aria-hidden="true" />
-        Volver al sitio
+        {en ? "Back to site" : "Volver al sitio"}
       </Link>
     </aside>
   );
