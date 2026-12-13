@@ -47,7 +47,7 @@ export function LandingPage() {
           </p>
           <div className="mt-10 flex flex-wrap gap-3">
             <a
-              href="#como-funciona"
+              href="/demo"
               className={cn(
                 buttonVariants({ size: "lg" }),
                 "h-11 bg-white px-5 text-[#0b2547] hover:bg-white/90",
@@ -65,7 +65,7 @@ export function LandingPage() {
               {copy.hero.howItWorksCta}
             </a>
             <a
-              href="/demo"
+              href="/pruebas"
               className={cn(
                 buttonVariants({ variant: "outline", size: "lg" }),
                 "h-11 border-white/40 bg-white/10 px-5 text-white backdrop-blur hover:bg-white/20 hover:text-white",

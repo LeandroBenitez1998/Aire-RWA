@@ -109,7 +109,7 @@ export function SiteHeader({
             />
           )}
           <Link
-            href="/#como-funciona"
+            href="/demo"
             className={cn(
               buttonVariants({ size: "sm" }),
               "bg-white text-[#0b2547] hover:bg-white/90",

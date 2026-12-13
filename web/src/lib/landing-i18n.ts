@@ -101,18 +101,18 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
   es: {
     header: {
       productTrigger: "Producto",
-      residentsGroup: "Residentes",
+      residentsGroup: "Inversores",
       transparencyGroup: "Transparencia",
       mobileMenuGroup: "Menú",
       residents: [
         {
-          title: "Cada cuota suma",
-          description: "Parte alquiler, parte participación a tu nombre.",
+          title: "De dónde sale el rendimiento",
+          description: "Cada cuota paga renta al fondo y sube tu cuotaparte.",
           href: "/#cuotas",
         },
         {
-          title: "Tus ahorros, en escrow",
-          description: "Bloqueados en un contrato en Cardano.",
+          title: "El compromiso del inquilino",
+          description: "Su ahorro queda bloqueado en escrow en Cardano.",
           href: "/#escrow",
         },
       ],
@@ -136,19 +136,19 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
       howItWorks: "Cómo funciona",
       whyExists: "Por qué existe",
       whyExistsMobile: "Por qué existe Aire",
-      cta: "Quiero sumarme",
+      cta: "Invertir en la demo",
     },
     hero: {
-      badge: "Alquiler con opción a compra · Argentina",
-      title: "Tu alquiler, el primer ladrillo de tu casa.",
-      lead: "Aire convierte parte de cada cuota en participación sobre la vivienda donde vivís. Sin crédito hipotecario y sin juntar el anticipo de una sola vez.",
-      primaryCta: "Quiero sumarme",
+      badge: "Fondo de alquiler con opción a compra · Argentina",
+      title: "Renta en dólares de casas que sus inquilinos compran.",
+      lead: "Comprás cuotapartes tokenizadas del Fondo Aire. El fondo compra la vivienda, el inquilino paga una cuota mensual en dólares digitales y esa renta sube el valor de tu cuotaparte. Todo verificable en Cardano.",
+      primaryCta: "Invertir en la demo",
       howItWorksCta: "Cómo funciona",
-      demoCta: "Ver la demo",
+      demoCta: "Ver pruebas on-chain",
     },
     problem: {
-      eyebrow: "El problema",
-      body: "“La mayoría de las ventas no se concretan porque falta poca plata.” Hay propietarios que quieren vender y ofrecen financiar ellos mismos, pero no cierran: al comprador le falta un 10–20% y ninguno de los dos confía en el otro.",
+      eyebrow: "La oportunidad",
+      body: "“La mayoría de las ventas no se concretan porque falta poca plata.” Al comprador le falta un 10–20% y no consigue crédito. Aire pone el capital: el fondo compra la vivienda, el residente la alquila con opción a compra y cada cuota es renta para los inversores.",
       link: "Ver lo que encontramos en el mercado",
     },
     howItWorks: {
@@ -158,11 +158,11 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
         id: "cuotas",
         title: "Una cuota, dos destinos",
         description:
-          "Cada pago en dólares digitales (tUSDM) se divide solo en Cardano: el 75% es alquiler para el propietario o el fondo, y el 25% queda bloqueado como tu ahorro.",
+          "Cada cuota en dólares digitales (tUSDM) se divide sola en Cardano: el 75% es renta que entra al fondo y sube el valor de la cuotaparte; el 25% queda bloqueado como ahorro del inquilino.",
         actors: [
+          { name: "Inversor · compra cuotapartes", active: true },
+          { name: "Fondo · compra la vivienda", active: true },
           { name: "Inquilino · paga cuota", active: true },
-          { name: "Propietario · cobra renta", active: true },
-          { name: "Inversor · suma al fondo", active: true },
           { name: "Escribano · escritura", active: true },
           { name: "Operador · sin custodia", active: false },
         ],
@@ -170,24 +170,24 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
       },
       reports: {
         id: "escrow",
-        title: "Recibo on-chain en escrow",
+        title: "El ahorro del inquilino, en escrow",
         description:
-          "El contrato emite tus tokens de participación 1:1 con lo ahorrado. Nadie puede tocar esa plata: al llegar a la meta va al anticipo; si salís antes, vuelve entera a tu wallet.",
+          "Es su compromiso con la compra, con tokens 1:1 con lo ahorrado. Al llegar a la meta, ese ahorro entra al fondo como anticipo; si se va antes, vuelve a su wallet y la vivienda sigue en el fideicomiso del fondo.",
         sheetPrefix: "CUOTA",
         startCount: 12,
       },
       integrations: {
-        title: "Tres partes, un mismo contrato",
+        title: "Inversor, fondo e inquilino: un mismo contrato",
         description:
-          "Inquilino, propietario y fondo operan sobre las mismas reglas en Cardano, sin depender de confiar entre sí ni de un intermediario que custodie fondos.",
-        tools: ["Escrow", "Fondo", "tUSDM", "Escritura"],
+          "El capital del fondo sale solo con la firma de varios administradores y solo hacia el vendedor. La renta vuelve por el mismo contrato. Nadie custodia la plata por fuera de Cardano.",
+        tools: ["Fondo", "Escrow", "tUSDM", "Escritura"],
         activePrefix: "activo · ",
         idleLabel: "4 piezas conectadas",
       },
       insights: {
-        title: "Progreso verificable hasta la escritura",
+        title: "Rendimiento verificable, cuota a cuota",
         description:
-          "Cada cuota pagada suma participación on-chain hacia la meta del anticipo y construye historial crediticio real para la fase de financiación.",
+          "Cada cuota pagada queda registrada on-chain: la renta que cobró el fondo y el avance del inquilino hacia la compra se pueden auditar en cualquier momento.",
         values: [8, 16, 25, 33, 42, 50, 58, 67, 75, 83, 92, 100],
         forecastFrom: 7,
         thresholdLabel: "PROYECCIÓN",
@@ -198,34 +198,34 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
     },
     guarantees: {
       title: "Lo que garantiza el contrato",
-      lead: "Estas reglas no dependen de confiar en nosotros: las hace cumplir un validador en Cardano, con 39 tests que fallan si alguna se rompe.",
+      lead: "Estas reglas no dependen de confiar en nosotros: las hacen cumplir los validadores del fondo y del contrato de alquiler en Cardano, con 139 tests que fallan si alguna se rompe.",
       items: [
         {
-          title: "Destinos fijos",
-          body: "Al completar, el ahorro solo puede ir al propietario. Al salir, solo a vos. Lo exige el contrato, no una promesa.",
+          title: "Capital con varias firmas",
+          body: "La plata del fondo solo sale con la firma de varios administradores y solo hacia el vendedor de la vivienda. Lo exige el contrato, no una promesa.",
         },
         {
-          title: "La pausa no te encierra",
-          body: "El operador puede pausar los pagos ante un problema, pero nunca tu salida: tu ahorro siempre se puede retirar.",
+          title: "Pausa de emergencia",
+          body: "Ante un problema, el operador puede frenar los pagos nuevos. La pausa nunca traba la salida del inquilino ni el cierre por mora.",
         },
         {
-          title: "Términos inmutables",
-          body: "Cuota, porcentaje de ahorro, meta, propietario y residente quedan fijos al abrir el contrato. Cada pago solo avanza el contador.",
+          title: "Precio justo de cuotaparte",
+          body: "Entrás y salís al valor real: caja más lo invertido en casas, dividido por las cuotapartes. Nadie entra barato a costa de otro inversor.",
         },
         {
-          title: "En dólares digitales",
-          body: "Las cuotas se pagan en una stablecoin (tUSDM en preprod), así tu ahorro no se licúa con la inflación.",
+          title: "La renta llega al fondo, en dólares",
+          body: "Cada cuota paga la renta directo al fondo en una stablecoin (tUSDM en preprod). Términos fijos desde la firma: cuota, meta y residente no cambian.",
         },
       ],
       link: "Leer el contrato",
     },
     model: {
-      ownersTitle: "Para propietarios",
+      ownersTitle: "Los riesgos, claros",
       ownersBody:
-        "Querés vender y financiar, pero el comprador desconfía de un dueño directo y vos no tenés cómo cobrar en cuotas con respaldo. Aire es el tercero neutral: cobrás la renta todos los meses y el anticipo se junta en un escrow que ninguna de las dos partes puede tocar.",
+        "Si el inquilino deja de pagar, el operador cierra el contrato por mora y el inquilino recupera su ahorro; la vivienda sigue en el fideicomiso del fondo, pero la restitución es fuera de la cadena y lenta. Retirás contra la caja del fondo: lo invertido en casas vuelve cuando se vende o se escritura.",
       revenueTitle: "Cómo gana Aire",
       revenueBody:
-        "Un fee sobre cada cuota y un fee de cierre al completar, por originar el contrato, evaluar al residente y gestionar la escritura. Los montos los estamos validando en entrevistas.",
+        "Un fee sobre cada cuota y un fee de cierre al completar, por originar el contrato, evaluar al residente y gestionar la escritura. El resto de la renta es para los inversores. Los montos los estamos validando en entrevistas.",
     },
     nextStep: {
       eyebrow: "Próximo paso · en diseño",
@@ -331,8 +331,8 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
         "Hoy en Cardano preprod funciona el alquiler con opción a compra (escrow y fondo). El crédito hipotecario tokenizado está en diseño y su oferta pública requiere encuadre regulatorio ante la CNV.",
     },
     cta: {
-      title: "Mirá una cuota pagarse en vivo, desde una wallet.",
-      demoCta: "Ver la demo",
+      title: "Invertí en el fondo y mirá subir tu cuotaparte, desde una wallet.",
+      demoCta: "Invertir en la demo",
       codeCta: "Ver el código",
     },
     legal: [
@@ -368,24 +368,24 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
           ],
         },
       ],
-      tagline: "Alquiler con camino a la propiedad, sobre Cardano.",
+      tagline: "Un fondo de viviendas con renta verificable, sobre Cardano.",
     },
   },
   en: {
     header: {
       productTrigger: "Product",
-      residentsGroup: "Residents",
+      residentsGroup: "Investors",
       transparencyGroup: "Transparency",
       mobileMenuGroup: "Menu",
       residents: [
         {
-          title: "Every payment adds up",
-          description: "Part rent, part equity in your name.",
+          title: "Where the yield comes from",
+          description: "Each installment pays rent into the fund and lifts your share.",
           href: "/#cuotas",
         },
         {
-          title: "Your savings, in escrow",
-          description: "Locked inside a Cardano smart contract.",
+          title: "The tenant's commitment",
+          description: "Their savings stay locked in escrow on Cardano.",
           href: "/#escrow",
         },
       ],
@@ -409,19 +409,19 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
       howItWorks: "How it works",
       whyExists: "Why it exists",
       whyExistsMobile: "Why Aire exists",
-      cta: "Join Aire",
+      cta: "Invest in the demo",
     },
     hero: {
-      badge: "Rent-to-own · Argentina",
-      title: "Your rent, the first brick of your home.",
-      lead: "Aire turns part of each monthly payment into equity toward the home you live in. No mortgage needed, and no saving the entire down payment up front.",
-      primaryCta: "Join Aire",
+      badge: "Rent-to-own fund · Argentina",
+      title: "Dollar rent from homes their tenants are buying.",
+      lead: "You buy tokenized shares of the Aire Fund. The fund buys the home, the tenant pays a monthly installment in digital dollars, and that rent raises the value of your share. All verifiable on Cardano.",
+      primaryCta: "Invest in the demo",
       howItWorksCta: "How it works",
-      demoCta: "View the demo",
+      demoCta: "See on-chain proofs",
     },
     problem: {
-      eyebrow: "The problem",
-      body: "“Most sales fall through over a small gap.” Owners want to sell and even offer seller financing, yet deals stall: the buyer is missing 10–20% and neither party trusts the other.",
+      eyebrow: "The opportunity",
+      body: "“Most sales fall through over a small gap.” The buyer is missing 10–20% and cannot get credit. Aire brings the capital: the fund buys the home, the resident rents it with an option to buy, and every installment is rent for investors.",
       link: "See what we found in the market",
     },
     howItWorks: {
@@ -431,11 +431,11 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
         id: "cuotas",
         title: "One payment, two destinations",
         description:
-          "Each digital-dollar (tUSDM) payment splits automatically on Cardano: 75% goes as rent to the owner or fund, and 25% locks as your home savings.",
+          "Each digital-dollar (tUSDM) installment splits automatically on Cardano: 75% is rent that enters the fund and lifts the share value; 25% locks as the tenant's savings.",
         actors: [
+          { name: "Investor · buys shares", active: true },
+          { name: "Fund · buys the home", active: true },
           { name: "Tenant · pays installment", active: true },
-          { name: "Owner · receives rent", active: true },
-          { name: "Investor · backs the fund", active: true },
           { name: "Notary · closes deed", active: true },
           { name: "Operator · non-custodial", active: false },
         ],
@@ -443,24 +443,24 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
       },
       reports: {
         id: "escrow",
-        title: "On-chain escrow receipt",
+        title: "The tenant's savings, in escrow",
         description:
-          "The contract mints equity tokens 1:1 with your savings. No one can touch those funds: reach the target and they fund your down payment; leave early and they return to your wallet.",
+          "It is their commitment to buy, with tokens 1:1 with the savings. At the target, those savings enter the fund as the down payment; if they leave early, the savings return to their wallet and the home stays in the fund's trust.",
         sheetPrefix: "PAYMENT",
         startCount: 12,
       },
       integrations: {
-        title: "Three parties, one contract",
+        title: "Investor, fund, and tenant: one contract",
         description:
-          "Tenant, owner, and fund run on the same Cardano rules — without relying on mutual trust or a custodian holding the funds.",
-        tools: ["Escrow", "Fund", "tUSDM", "Deed"],
+          "Fund capital leaves only with several managers' signatures and only to the seller. Rent comes back through the same contract. No one holds the money outside Cardano.",
+        tools: ["Fund", "Escrow", "tUSDM", "Deed"],
         activePrefix: "active · ",
         idleLabel: "4 pieces connected",
       },
       insights: {
-        title: "Verifiable progress toward ownership",
+        title: "Verifiable yield, installment by installment",
         description:
-          "Every paid installment adds on-chain equity toward your down-payment target and builds real credit history for the financing phase.",
+          "Every paid installment is recorded on-chain: the rent the fund collected and the tenant's progress toward buying can be audited at any time.",
         values: [8, 16, 25, 33, 42, 50, 58, 67, 75, 83, 92, 100],
         forecastFrom: 7,
         thresholdLabel: "FORECAST",
@@ -471,34 +471,34 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
     },
     guarantees: {
       title: "What the contract guarantees",
-      lead: "These rules don't rely on trusting us: a Cardano validator enforces them, backed by 39 tests that fail if any invariant breaks.",
+      lead: "These rules don't rely on trusting us: the fund and lease validators on Cardano enforce them, backed by 139 tests that fail if any rule breaks.",
       items: [
         {
-          title: "Fixed destinations",
-          body: "On completion, savings can only go to the owner. On exit, only back to you. Enforced by the contract, not a promise.",
+          title: "Multi-signature capital",
+          body: "Fund money leaves only with several managers' signatures and only to the home's seller. Enforced by the contract, not a promise.",
         },
         {
-          title: "A pause never traps you",
-          body: "The operator can pause new payments if an issue arises, never your exit: your savings can always be withdrawn.",
+          title: "Emergency pause",
+          body: "If an issue arises, the operator can stop new payments. The pause never blocks the tenant's exit or a default closing.",
         },
         {
-          title: "Immutable terms",
-          body: "Installment, savings split, target, owner, and resident are locked when opening the lease. Each payment only advances the counter.",
+          title: "Fair share price",
+          body: "You enter and leave at real value: cash plus capital in homes, divided by shares. No one buys in cheap at another investor's expense.",
         },
         {
-          title: "In digital dollars",
-          body: "Installments are paid in a stablecoin (tUSDM on preprod), so inflation never erodes your savings.",
+          title: "Rent reaches the fund, in dollars",
+          body: "Each installment pays rent straight into the fund in a stablecoin (tUSDM on preprod). Terms are fixed at signing: installment, target, and resident never change.",
         },
       ],
       link: "Read the contract",
     },
     model: {
-      ownersTitle: "For property owners",
+      ownersTitle: "The risks, stated plainly",
       ownersBody:
-        "You want to sell and finance directly, yet buyers distrust private deals and you lack a reliable way to collect backed installments. Aire acts as the neutral third party: you receive rent every month while the down payment builds in an escrow neither side can touch.",
+        "If the tenant stops paying, the operator closes the lease for default and the tenant recovers their savings; the home stays in the fund's trust, but repossession happens off-chain and slowly. You withdraw against the fund's cash: capital in homes returns when a home is sold or deeded.",
       revenueTitle: "How Aire earns",
       revenueBody:
-        "A fee on each installment plus a closing fee on completion, for originating the contract, vetting the resident, and coordinating the deed. We are validating exact rates through market interviews.",
+        "A fee on each installment plus a closing fee on completion, for originating the contract, vetting the resident, and coordinating the deed. The rest of the rent goes to investors. We are validating exact rates through market interviews.",
     },
     nextStep: {
       eyebrow: "Next step · in design",
@@ -604,8 +604,8 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
         "Today on Cardano preprod, the rent-to-own escrow and fund are live. Tokenized mortgage credit is in design and public distribution requires regulatory structuring with Argentina's CNV.",
     },
     cta: {
-      title: "Watch a live payment split, straight from a wallet.",
-      demoCta: "View the demo",
+      title: "Invest in the fund and watch your share rise, straight from a wallet.",
+      demoCta: "Invest in the demo",
       codeCta: "View the code",
     },
     legal: [
@@ -641,7 +641,7 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
           ],
         },
       ],
-      tagline: "Rent-to-own real estate on Cardano.",
+      tagline: "A housing fund with verifiable rent, on Cardano.",
     },
   },
 };
