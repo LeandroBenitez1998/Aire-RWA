@@ -324,6 +324,14 @@ skipping; the lease scenario runs whenever `INDEXER_URL` is set.
 just -f web/Justfile dev    # http://localhost:3000, the demo is on /demo
 ```
 
+No configuration needed: the demo reads the preprod deployment above (the
+seeds and managers in [`web/src/lib/preprod.ts`](web/src/lib/preprod.ts)) and,
+without `DEMETER_API_KEY`, reads the chain through the hosted demo's proxy
+(`https://aire-rwa.vercel.app/api/chain`, same endpoint allowlist). To use your
+own Demeter key or another fund or lease, set the variables in
+[Configuration](#configuration) in `web/.env.local`. Signing needs a CIP-30
+wallet (Lace) on preprod.
+
 ### Command line
 
 ```bash
@@ -365,13 +373,14 @@ never put keys there.
 | Variable | Where | Purpose |
 |---|---|---|
 | `CARDANO_NETWORK` | `off-chain/.env.local` | `preprod` for the deployment above (the scaffold default is `preview`). |
-| `DEMETER_API_KEY` | `off-chain/.env.local`, `web/.env.local` | Blockfrost-compatible API for public networks. On the web it is only read by the server proxy. |
+| `DEMETER_API_KEY` | `off-chain/.env.local`, `web/.env.local` | Blockfrost-compatible API for public networks. On the web it is only read by the server proxy; optional there (without it the proxy forwards to the hosted demo's proxy). |
 | `MNEMONIC` | `off-chain/.env.local` | Operator wallet; signs Open, Complete and Default and pays fees. |
 | `RESIDENT_MNEMONIC` | `off-chain/.env.local` | Tenant wallet; co-signs Open and Complete, signs Exit. |
 | `INVESTOR_MNEMONIC` | `off-chain/.env.local` | Investor wallet for fund deposits and withdrawals (falls back to `MNEMONIC`). |
 | `PAY_ASSET` | environment | `tusdm` (default off a devnet) or `ada`. |
-| `NEXT_PUBLIC_LEASE_SEED` | `web/.env.local` | Seed of the lease the tenant screen pays into. |
-| `NEXT_PUBLIC_FUND_SEED` | `web/.env.local` | Seed of the fund the investor screen uses; when set, tenant payments into a fund treasury grow its state. |
+| `NEXT_PUBLIC_LEASE_SEED` | `web/.env.local` | Seed of the lease the tenant screen pays into. Optional: defaults to the preprod lease in `web/src/lib/preprod.ts`. |
+| `NEXT_PUBLIC_FUND_SEED` | `web/.env.local` | Seed of the fund the investor screen uses; tenant payments into a fund treasury grow its state. Optional: defaults to the preprod fund in `web/src/lib/preprod.ts`. |
+| `NEXT_PUBLIC_FUND_MANAGERS`, `NEXT_PUBLIC_FUND_THRESHOLD` | `web/.env.local` | The fund's manager key hashes (comma-separated) and threshold; with the seed they set the fund's address. Optional: default to the preprod fund's. |
 | `FUND_SEED` | environment | Seed of the fund a lease pays into, for the CLI `lease-pay` / `lease-complete` when the treasury is a fund. |
 | `FUND_MANAGERS` | environment | Comma-separated key hashes allowed to sign a Deploy or Settle. A fund parameter: it sets the fund's address. |
 | `FUND_THRESHOLD` | environment | How many distinct managers must sign (1..number of managers). Also a fund parameter. |

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isAllowedChainPath } from "./chain-proxy.ts";
+import { chainUpstream, isAllowedChainPath } from "./chain-proxy.ts";
 
 const unit = "e675b46e4d2242c991a8932a99db3044e80515ae14b4c4ccf6b3f4c90014df10745553444d";
 const hash = "ab".repeat(32);
@@ -36,4 +36,16 @@ test("rejects traversal, off-list endpoints and other methods", () => {
   ]) {
     assert.equal(isAllowedChainPath(method, path), false, `${method} ${path}`);
   }
+});
+
+test("with a Demeter key the proxy reads preprod through Demeter", () => {
+  assert.equal(
+    chainUpstream("k3y", "epochs/latest", "?x=1"),
+    "https://k3y.cardano-preprod.blockfrost-m1.demeter.run/api/v0/epochs/latest?x=1",
+  );
+});
+
+test("without a key the proxy falls back to the hosted demo's proxy", () => {
+  assert.equal(chainUpstream(undefined, "epochs/latest", ""), "https://aire-rwa.vercel.app/api/chain/epochs/latest");
+  assert.equal(chainUpstream("  ", "blocks/latest", "?a=b"), "https://aire-rwa.vercel.app/api/chain/blocks/latest?a=b");
 });
