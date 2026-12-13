@@ -5,6 +5,7 @@ import { useConnectedAddress } from "@/lib/wallet-session";
 import MagicBento from "@/components/ui/magic-bento";
 import { fundYield, sharePrice } from "@/lib/demo-model";
 import { formatTusdm, friendlyError, scanUrl } from "@/lib/format";
+import { toast } from "@/components/liquid-glass/glass-toast";
 import { holdingValue, yieldSources, type YieldRow } from "@/lib/invest";
 import {
   connectInvestor,
@@ -139,6 +140,7 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
     setError(null);
     setTxHash(null);
     try {
+      const payout = holdingValue(held, fund.value, fund.shares);
       const hash = await withdrawFromFund(investor, held);
       setTxHash(hash);
       onTx?.(hash);
@@ -148,7 +150,13 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
         const next = await readFund().catch(() => undefined);
         if (next && next.shares !== fund.shares) {
           setFund(next);
-          await loadHeld(investor, next);
+          // Withdraw takes every share. Lace's balance lags the chain by a few seconds,
+          // so the chain's answer wins instead of asking the wallet again.
+          setHeld(0n);
+          toast.success("Retiro acreditado en tu wallet", {
+            description: `Recibiste ${formatTusdm(payout)} del Fondo Aire.`,
+            action: { label: "Ver en Cardanoscan", onAction: () => window.open(scanUrl("transaction", hash), "_blank") },
+          });
           break;
         }
       }
