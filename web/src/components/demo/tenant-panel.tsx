@@ -69,6 +69,10 @@ export function TenantPanel({
         }
         if (label === "pay" && next != null && next.paid !== before) {
           onPaid();
+          toast.success("Cuota pagada", {
+            description: `${formatTusdm(next.rent)} de alquiler al fondo y ${formatTusdm(next.share)} a tu ahorro.`,
+            action: { label: "Ver en Cardanoscan", onAction: () => window.open(scanUrl("transaction", hash), "_blank") },
+          });
           break;
         }
       }

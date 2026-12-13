@@ -131,6 +131,14 @@ export function PilotInvest({
         if (next && next.shares !== fund.shares) {
           setFund(next);
           await loadBalances(investor, next);
+          const delta = next.shares > fund.shares ? next.shares - fund.shares : fund.shares - next.shares;
+          toast.success(kind === "deposit" ? "Inversión confirmada" : "Retiro confirmado", {
+            description:
+              kind === "deposit"
+                ? `Recibiste ${shareCount(delta)} cuotapartes del Fondo Aire.`
+                : `Devolviste ${shareCount(delta)} cuotapartes al Fondo Aire.`,
+            action: { label: "Ver en Cardanoscan", onAction: () => window.open(scanUrl("transaction", hash), "_blank") },
+          });
           break;
         }
       }
