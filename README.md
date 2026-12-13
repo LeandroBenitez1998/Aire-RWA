@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/aire-logo.jpg" alt="Aire" width="180" />
+</p>
+
 # Aire — Access Investment Real Estate, on Cardano
 
 **Live demo:** https://aire-rwa.vercel.app (Cardano preprod, payments in tUSDM)
