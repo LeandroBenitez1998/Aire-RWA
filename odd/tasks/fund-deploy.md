@@ -20,7 +20,7 @@ Assumption: positions live in the fund datum (`Pairs<lease script hash, principa
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
 | T1 | S1-S6 | inline | done | d422349, 12875fe (review fixes) |
-| T2 | S7 off-chain + devnet + web compile | inline | in progress | |
+| T2 | S7 off-chain + devnet + web compile | inline | done (devnet 70/70) | 6e5c843, b6478a0 |
 | T3 | S7 preprod + web env | inline | pending | |
 
 T1 = spec/fund.md + spec/rent-to-own.md + fund.ak + lease.ak + aire.ak + Aiken tests (RED first). Risk: items 1, 2 (custody of investor funds), 3 (LeaseDatum and fund parameters change; every address changes).
