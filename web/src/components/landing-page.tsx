@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import InkOrbitFeatures from "@/components/ui/ink-orbit-features";
-import { TokenizationComparison } from "@/components/tokenization-comparison";
 import { PilotPropertyCard } from "@/components/ui/card-14";
 import { LANDING_COPY } from "@/lib/landing-i18n";
 import { useLocale } from "@/lib/locale";
@@ -151,8 +150,6 @@ export function LandingPage() {
         </h2>
         <p className="mt-3 max-w-3xl text-muted-foreground">{copy.nextStep.body}</p>
       </section>
-
-      <TokenizationComparison />
 
       <section id="faq" className="scroll-mt-24 bg-[#f3f8fd] py-24">
         <div className="mx-auto max-w-6xl px-6">

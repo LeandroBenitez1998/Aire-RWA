@@ -5,24 +5,39 @@ import { LANDING_COPY } from "@/lib/landing-i18n";
 import { useLocale, type Locale } from "@/lib/locale";
 
 /** Compares fractionalized property tokenization against Aire's credit-flow model. */
-export function TokenizationComparison({ locale }: { locale?: Locale } = {}) {
+export function TokenizationComparison({
+  locale,
+  hideHeader = false,
+}: {
+  locale?: Locale;
+  hideHeader?: boolean;
+} = {}) {
   const storeLocale = useLocale();
   const activeLocale = locale ?? storeLocale;
   const c = LANDING_COPY[activeLocale].comparison;
 
   return (
-    <section id="casa-vs-credito" className="scroll-mt-24 bg-[#f3f8fd] py-24">
+    <section
+      id="casa-vs-credito"
+      className={hideHeader ? "scroll-mt-24 bg-[#f3f8fd] py-16" : "scroll-mt-24 bg-[#f3f8fd] py-24"}
+    >
       <div className="mx-auto max-w-6xl px-6">
-        <p className="text-sm font-medium tracking-wide text-[#2f6aa8] uppercase">
-          {c.eyebrow}
-        </p>
-        <h2 className="mt-3 max-w-3xl text-3xl font-semibold tracking-tight text-balance text-[#0b2547]">
-          {c.title}
-        </h2>
-        <p className="mt-3 max-w-2xl text-muted-foreground">{c.lead}</p>
+        {!hideHeader && (
+          <>
+            <p className="text-sm font-medium tracking-wide text-[#2f6aa8] uppercase">
+              {c.eyebrow}
+            </p>
+            <h2 className="mt-3 max-w-3xl text-3xl font-semibold tracking-tight text-balance text-[#0b2547]">
+              {c.title}
+            </h2>
+            <p className="mt-3 max-w-2xl text-muted-foreground">{c.lead}</p>
+          </>
+        )}
 
         {/* Desktop comparison table */}
-        <div className="mt-10 hidden overflow-hidden rounded-3xl border bg-white shadow-xs md:block">
+        <div
+          className={`${hideHeader ? "mt-0" : "mt-10"} hidden overflow-hidden rounded-3xl border bg-white shadow-xs md:block`}
+        >
           <table className="w-full border-collapse text-left text-sm">
             <caption className="sr-only">{c.caption}</caption>
             <thead>
@@ -74,7 +89,7 @@ export function TokenizationComparison({ locale }: { locale?: Locale } = {}) {
         </div>
 
         {/* Mobile stacked comparison */}
-        <div className="mt-8 grid gap-4 md:hidden">
+        <div className={`${hideHeader ? "mt-0" : "mt-8"} grid gap-4 md:hidden`}>
           {c.rows.map((row) => (
             <article key={row.dimension} className="rounded-2xl border bg-white p-5">
               <h3 className="font-medium text-[#0b2547]">{row.dimension}</h3>
