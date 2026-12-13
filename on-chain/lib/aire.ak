@@ -35,6 +35,15 @@ pub type LeaseDatum {
   principal: Int,
 }
 
+/// Datum of the fund's state UTxO (spec/fund.md). Here so the lease can check
+/// that a financed Open records its position in the fund.
+pub type FundDatum {
+  shares: Int,
+  /// Capital deployed into homes: lease script hash -> principal paid to the
+  /// seller. Counted at cost until the home is sold.
+  positions: Pairs<ByteArray, Int>,
+}
+
 /// Equity share of one installment, in base units of the payment asset.
 pub fn equity_share(d: LeaseDatum) -> Int {
   d.installment * d.equity_bps / 10000

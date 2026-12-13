@@ -51,7 +51,7 @@ UTxO at the fund address cannot be spent: value sent there directly is stuck.
 Let `A_in` be the payment asset in the state input, `A_out` in the continuing
 state output, `S` the state's `shares`, `P` its `positions`, `D` their sum,
 `m` the net `share` mint. "Managers sign" means at least `threshold` distinct
-keys of `managers` are in `extra_signatories`, and `threshold > 0`.
+keys of `managers` are in `extra_signatories` (a key listed twice counts once), and `threshold > 0`.
 
 | Action | Paused? | Rule |
 |--------|---------|------|
@@ -61,7 +61,7 @@ keys of `managers` are in `extra_signatories`, and `threshold > 0`.
 | Deposit (`Flow`, `m > 0`) | must be `False` | `d = A_out − A_in`, positions unchanged. If `S == 0`: `1_000_000 ≤ m ≤ d` (minimum first deposit), else `A_in + D > 0` and `m · (A_in + D) ≤ d · S`. |
 | Withdraw (`Flow`, `m < 0`) | must be `False` | Positions unchanged; `(A_in − A_out) · S ≤ −m · (A_in + D)`. Only cash can leave: a withdraw larger than `A_in` cannot be built. |
 | Lease increase (`Flow`, `m == 0`) | ignored, no Settings input needed | `A_out = A_in + L` with `L > 0`, where `L` sums, over inputs whose inline datum is a `LeaseDatum` with `treasury` equal to the fund address, `installment − e` if `equity < equity_target` (Pay) else that input's payment asset (Complete). Each completing lease's position (keyed by its script hash) is removed; the others stay. |
-| Deploy (`m == 0`) | must be `False` | Managers sign. Exactly one output carries a `LeaseDatum` with `treasury` equal to the fund address at a script whose own `lease` NFT is minted in this transaction (a lease being opened). Its `principal > 0` and has no position yet; `A_out = A_in − principal`; some output pays at least `principal` to its `seller`; `positions` gains `(lease hash, principal)`. The fund value `A + D` does not change. |
+| Deploy (`m == 0`) | must be `False` | Managers sign. Exactly one output carries a `LeaseDatum` with `treasury` equal to the fund address and holds, at its own script, that script's `lease` NFT minted in this transaction (a lease being opened). Its `principal > 0` and has no position yet; its `seller` is a key address; `A_out = A_in − principal`; some output pays at least `principal` to `seller`; `positions` gains `(lease hash, principal)`. The fund value `A + D` does not change. |
 | Settle `{ lease }` (`m == 0`) | must be `False` | Managers sign. `lease` has a position; `A_out ≥ A_in` (the sale's proceeds enter cash, possibly less than cost); that position is removed. A sale below cost lowers the share price here and only here. |
 | Spend any other UTxO at the fund address | — | Fails. |
 
@@ -72,8 +72,10 @@ grown by exactly the rent or the escrow, with no mint under the fund policy
 (spec/rent-to-own.md). One lease payment per transaction per fund.
 
 A lease opened with `principal > 0` checks the Deploy from its side: its
-`treasury` is a script, the state at `treasury` loses exactly `principal`, and
-`seller` receives at least `principal`.
+`treasury` is a script, the state at `treasury` loses exactly `principal` and
+records it as this lease's position, `seller` is a key address, and `seller`
+receives at least `principal`. So a withdraw that happens to hand out the same
+amount cannot pass as financing.
 
 ## Invariants
 
@@ -95,7 +97,10 @@ A lease opened with `principal > 0` checks the Deploy from its side: its
 - For a token-paid lease, Complete moves only the payment asset into the state; the escrow's min-ADA returns to the transaction builder.
 - Payments contend for the one state UTxO: one lease payment per block per fund.
 - The fund cannot tell an Aire lease from any script that mints its own `lease` NFT with a `LeaseDatum`: managers are trusted to sign only for the genuine lease script (its hash is the blueprint applied to the seed; the off-chain builder derives it).
-- Managers are trusted for Settle: they attest the home was sold and for how much.
+- Managers are trusted for Settle: they attest the home was sold and for how much. Settle does not check that the lease is closed.
+- A completed-equity lease can also leave through Exit (not paused, no operator); if someone then pays its escrow into the fund, Flow closes its position as a Complete would. The fund's value moves exactly as on Complete.
+- `managers` and `threshold` are not validated on-chain at Open: the off-chain builder refuses duplicates and a threshold outside 1..len(managers). A threshold above the number of managers would lock Deploy and Settle.
+- If every share is burned while positions remain, the next first depositor gets them.
 - Complete realizes the gap between the escrow and the principal: if the escrow is below the principal, the share price drops at completion.
 - Positions live in the datum: hundreds of homes per fund fit; beyond that, move positions to their own UTxOs.
 - Withdrawals are limited by cash; once capital is deployed, investors may have to wait for rent, completions or sales.

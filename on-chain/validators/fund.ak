@@ -2,8 +2,8 @@ use aiken/collection/dict
 use aiken/collection/list
 use aiken/collection/pairs
 use aiken/crypto.{VerificationKeyHash}
-use aire.{LeaseDatum, equity_share, fund_name, lease_name}
-use cardano/address.{Address, Script}
+use aire.{FundDatum, LeaseDatum, equity_share, fund_name, lease_name}
+use cardano/address.{Address, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId, add, from_asset, from_lovelace}
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, placeholder,
@@ -17,13 +17,6 @@ use protocol_settings
 // Investor fund (spec/fund.md). One multi-purpose validator per fund: its hash
 // is the policy of the `fund` thread NFT and the `share` token, and the
 // fund's script address.
-
-pub type FundDatum {
-  shares: Int,
-  /// Capital deployed into homes: lease script hash -> principal paid to the
-  /// seller. Counted at cost until the home is sold (spec/fund.md).
-  positions: Pairs<ByteArray, Int>,
-}
 
 pub type FundSpend {
   /// Deposit, withdraw, or rent/escrow from leases.
@@ -142,7 +135,7 @@ fn from_leases(
 }
 
 /// Leases opened in this transaction with this fund as treasury: an output at
-/// a script whose own `lease` NFT is minted here, carrying a LeaseDatum.
+/// a script holding its own `lease` NFT, minted here, and a LeaseDatum.
 fn opened_leases(
   tx: Transaction,
   fund_address: Address,
@@ -156,6 +149,7 @@ fn opened_leases(
             if and {
               lease.treasury == fund_address,
               assets.quantity_of(tx.mint, hash, lease_name) == 1,
+              assets.quantity_of(o.value, hash, lease_name) == 1,
             } {
               Some((hash, lease))
             } else {
@@ -234,7 +228,7 @@ validator fund(
     // `threshold` distinct managers sign; a zero threshold never passes.
     let approved = fn() {
       threshold > 0 && list.count(
-        managers,
+        list.unique(managers),
         fn(k) { list.has(tx.extra_signatories, k) },
       ) >= threshold
     }
@@ -271,6 +265,11 @@ validator fund(
           terms.principal > 0,
           !pairs.has_key(d.positions, lease),
           a_out == a_in - terms.principal,
+          // A key seller: no script output (this state, the lease) can stand in.
+          when terms.seller.payment_credential is {
+            VerificationKey(_) -> True
+            Script(_) -> False
+          },
           list.any(
             tx.outputs,
             fn(o) { o.address == terms.seller && paid_in(o) >= terms.principal },
@@ -1227,5 +1226,77 @@ test settle_fails_while_paused() fail {
     Settle(lease_hash),
     2,
     settle_tx(10_000_000, [manager_a, manager_b]) |> with_settings(True),
+  )
+}
+
+// Regressions from the independent review (advisories A1-A3).
+
+// A1: terms come only from the output holding the lease NFT, so a decoy
+// output at the same script cannot name the seller.
+test deploy_fails_reading_terms_from_an_output_without_the_nft() fail {
+  let attacker = address.from_verification_key(manager_c)
+  let real = LeaseDatum {
+    ..deploy_terms(0),
+    treasury: address.from_verification_key(manager_a),
+  }
+  let decoy_raw: Data = LeaseDatum {
+    ..deploy_terms(6_000_000),
+    seller: attacker,
+  }
+  let decoy = Output {
+    address: address.from_script(lease_hash),
+    value: from_lovelace(2_000_000),
+    datum: InlineDatum(decoy_raw),
+    reference_script: None,
+  }
+  run_deploy(
+    Transaction {
+      ..placeholder,
+      inputs: [state_input(10_000_000, 10_000_000)],
+      outputs: [
+        state_at(10_000_000, 4_000_000, [Pair(lease_hash, 6_000_000)]),
+        opened(real),
+        decoy,
+        paid_to(attacker, 6_000_000),
+      ],
+      mint: from_asset(lease_hash, "lease", 1),
+      extra_signatories: [manager_a, manager_b],
+    }
+      |> with_settings(False),
+  )
+}
+
+// A2: a script seller could be the fund state itself, which already holds
+// more than the principal.
+test deploy_fails_when_the_seller_is_the_fund() fail {
+  let tx = deploy_tx([manager_a, manager_b])
+  expect [_, _, pay] = tx.outputs
+  run_deploy(
+    Transaction {
+      ..tx,
+      outputs: [
+        state_at(10_000_000, 6_000_000, [Pair(lease_hash, 4_000_000)]),
+        opened(LeaseDatum { ..deploy_terms(4_000_000), seller: fund_address }),
+        pay,
+      ],
+    },
+  )
+}
+
+// A3: a manager listed twice still counts once.
+test deploy_fails_with_a_manager_listed_twice() fail {
+  let raw: Data = FundDatum { shares: 10_000_000, positions: [] }
+  fund.spend(
+    mock_output_reference(0),
+    tusdm_policy,
+    tusdm_name,
+    test_settings_policy,
+    test_settings_token_name,
+    [manager_a, manager_a, manager_b],
+    2,
+    Some(raw),
+    Deploy,
+    state_ref,
+    deploy_tx([manager_a]),
   )
 }
