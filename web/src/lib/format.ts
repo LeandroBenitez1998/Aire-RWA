@@ -15,9 +15,23 @@ const MESSAGES: Array<[RegExp, string]> = [
   [/collateral/i, "Configurá el colateral en Lace (Configuración → Colateral) y probá de nuevo."],
 ];
 
-/** A message a tenant can act on, or the original error text. */
+const DECLINED = "Cancelaste la firma en Lace: no se envió nada.";
+
+// Mesh's TxPlanError codes (and CIP-30's numeric "user declined", code 2).
+const BY_CODE: Record<string, string> = {
+  INSUFFICIENT_FUNDS: "No te alcanza el saldo: necesitás más tUSDM, o tADA para las comisiones de red.",
+  INSUFFICIENT_COLLATERAL: "Configurá el colateral en Lace (Configuración → Colateral) y probá de nuevo.",
+  SIGN_DECLINED: DECLINED,
+  "2": DECLINED,
+};
+
+/** A message a user can act on, or the original error text. */
 export function friendlyError(err: unknown): string {
-  const text = err instanceof Error ? err.message : String(err);
+  // CIP-30 wallets reject with a plain `{ code, info }` object, not an Error.
+  const e = (typeof err === "object" && err !== null ? err : {}) as { code?: unknown; info?: unknown };
+  const byCode = e.code !== undefined ? BY_CODE[String(e.code)] : undefined;
+  if (byCode) return byCode;
+  const text = err instanceof Error ? err.message : typeof e.info === "string" ? e.info : String(err);
   return MESSAGES.find(([pattern]) => pattern.test(text))?.[1] ?? text;
 }
 

@@ -276,8 +276,8 @@ export async function sharesHeld(investor: Investor, shareUnit: string): Promise
   return BigInt(balance.find((a) => a.unit === shareUnit)?.quantity ?? "0");
 }
 
-/** tUSDM and tADA held by the investor's wallet, in base units. */
-export async function investorBalances(investor: Investor): Promise<{ tusdm: bigint; ada: bigint }> {
+/** tUSDM and tADA held by a connected wallet (investor or tenant), in base units. */
+export async function walletBalances(investor: Pick<Investor, "wallet">): Promise<{ tusdm: bigint; ada: bigint }> {
   const balance = await investor.wallet.getBalance();
   const qty = (unit: string) => BigInt(balance.find((a) => a.unit === unit)?.quantity ?? "0");
   return { tusdm: qty(payUnit(TUSDM_PREPROD)), ada: qty("lovelace") };
