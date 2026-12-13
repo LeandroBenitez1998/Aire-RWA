@@ -1,5 +1,5 @@
 import { formatTusdm, scanUrl, shortAddress } from "@/lib/format";
-import type { LeaseState } from "@/app/demo/page";
+import type { LeaseState } from "@/components/demo/demo-app";
 
 // The contract itself: what it holds and the tokens it issued, both verifiable.
 export function EscrowPanel({

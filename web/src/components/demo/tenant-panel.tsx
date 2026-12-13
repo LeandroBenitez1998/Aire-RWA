@@ -11,7 +11,7 @@ import {
   payInstallment,
   type LeaseView,
 } from "@/lib/lease-client";
-import type { LeaseState } from "@/app/demo/page";
+import type { LeaseState } from "@/components/demo/demo-app";
 import { toast } from "@/components/liquid-glass/glass-toast";
 
 type Tenant = Awaited<ReturnType<typeof connectTenant>>;

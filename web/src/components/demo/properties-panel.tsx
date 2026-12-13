@@ -61,6 +61,7 @@ function PilotDetails({
           <>
             <Row label="Cuota en testnet">{formatTusdm(lease.installment)}</Row>
             <Row label="Cuotas pagadas">{lease.paid.toString()}</Row>
+            <Row label="Próxima cuota vence">{new Date(Number(lease.due)).toLocaleDateString("es-AR")}</Row>
             <Row label="Alquiler al fondo">{formatTusdm(lease.rentTotal)}</Row>
             <Row label="Ahorro del inquilino">
               {formatTusdm(lease.equity)} de {formatTusdm(lease.target)}

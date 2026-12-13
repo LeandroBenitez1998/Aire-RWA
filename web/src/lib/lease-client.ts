@@ -22,6 +22,8 @@ export type LeaseView = {
   equity: bigint;
   target: bigint;
   installment: bigint;
+  /** POSIX ms by which the next installment is due. */
+  due: bigint;
   treasury: string;
   resident: string;
   /** Rent paid to the treasury so far: paid × (installment − equity share). */
@@ -135,6 +137,7 @@ export async function readLease(lease?: LeaseContract, seed = leaseSeed()): Prom
     equity: d.equity,
     target: d.equityTarget,
     installment: d.installment,
+    due: d.due,
     treasury: d.treasury,
     resident: d.resident,
     rentTotal: d.paid * (d.installment - share),

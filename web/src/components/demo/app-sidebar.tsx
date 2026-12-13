@@ -12,43 +12,19 @@ export interface NavSection {
 
 interface AppSidebarProps {
   role: Role;
-  onRoleChange: (role: Role) => void;
   sections: NavSection[];
   active: string;
   onSectionChange: (id: string) => void;
 }
 
-const ROLES: { id: Role; label: string }[] = [
-  { id: "inquilino", label: "Inquilino" },
-  { id: "inversor", label: "Inversor" },
-];
-
-// Left rail on desktop, top bar on mobile. Each role only sees its own sections.
-export function AppSidebar({ role, onRoleChange, sections, active, onSectionChange }: AppSidebarProps) {
+// Left rail on desktop, top bar on mobile. Investors and tenants each see only their own sections.
+export function AppSidebar({ role, sections, active, onSectionChange }: AppSidebarProps) {
   return (
     <aside className="flex shrink-0 flex-col gap-4 border-b bg-[#0b2547] p-4 text-white md:sticky md:top-0 md:h-dvh md:w-60 md:border-r md:border-b-0 print:hidden">
       <Link href="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
         <Image src="/aire-mark.png" alt="" width={24} height={24} />
         Aire
       </Link>
-
-      <div role="radiogroup" aria-label="Ver como" className="grid grid-cols-2 rounded-lg bg-white/10 p-1 text-sm">
-        {ROLES.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={role === id}
-            onClick={() => onRoleChange(id)}
-            className={cn(
-              "rounded-md px-3 py-1.5 font-medium transition-colors",
-              role === id ? "bg-white text-[#0b2547]" : "text-white/75 hover:text-white",
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
 
       <nav aria-label="Secciones" className="flex gap-1 overflow-x-auto md:flex-col">
         {sections.map(({ id, label, icon: Icon }) => (
@@ -69,8 +45,15 @@ export function AppSidebar({ role, onRoleChange, sections, active, onSectionChan
       </nav>
 
       <Link
+        href={role === "inversor" ? "/inquilino" : "/demo"}
+        className="rounded-md px-3 py-2 text-xs text-white/70 underline-offset-4 hover:text-white hover:underline md:mt-auto"
+      >
+        {role === "inversor" ? "¿Sos inquilino? Entrá a tu contrato" : "¿Sos inversor? Mirá las propiedades"}
+      </Link>
+
+      <Link
         href="/"
-        className="mt-auto hidden items-center gap-2 text-sm text-white/60 hover:text-white md:flex"
+        className="hidden items-center gap-2 text-sm text-white/60 hover:text-white md:flex"
       >
         <ArrowLeft className="size-4" aria-hidden="true" />
         Volver al sitio
