@@ -35,10 +35,67 @@ Mostrar: la landing, sección "Lo que garantiza el contrato".
 ## 3. Demo (60 s)
 
 1. Pagar una cuota desde la wallet del residente, en tUSDM sobre preprod.
-2. Ver el split: la renta va a la tesorería y la participación al escrow.
-3. Ver la línea de tiempo on-chain y el panel del inversor.
+2. Ver el split: la renta va al fondo de inversores y la participación al escrow.
+3. Ver el fondo: la plata para comprar la casa salió solo con 2 de 3 firmas
+   de managers y solo al vendedor declarado (Deploy). El valor de la
+   cuotaparte no cae porque la casa cuenta al costo: (caja + invertido) /
+   cuotapartes.
+4. Ver la línea de tiempo on-chain y el panel del inversor.
 
 Mostrar: `/demo`.
+
+## 3b. Cómo gana plata Aire (30 s)
+
+Supuestos (a validar), con los números del Piloto 1: casa de USD 60.000,
+cuota de USD 800 (600 de alquiler + 200 de ahorro) y meta de anticipo del 15%
+(USD 9.000, unas 45 cuotas, ≈ 3,75 años).
+
+| Fee | Quién lo paga | Por casa | ¿Recurrente? |
+|---|---|---|---|
+| Originación: 3% del precio | El vendedor, que hoy no vende y con Aire consigue un comprador que ya paga (similar a una comisión inmobiliaria) | USD 1.800 al firmar | No |
+| Administración: 1% anual sobre el capital invertido | El fondo (estándar en fondos inmobiliarios) | USD 600 por año | Sí |
+| Cobranza: 2% de cada cuota | Sale de la cuota | USD 192 por año | Sí |
+
+Por casa:
+
+- **ARR: USD 792 por casa** (600 + 192).
+- En todo el contrato: 1.800 + 792 × 3,75 ≈ **USD 4.770**.
+- El inversor cobra el alquiler menos los fees recurrentes:
+  (7.200 − 600 − 192) / 60.000 ≈ **10,7% anual en USD**.
+- El costo on-chain es marginal: cada cuota es una transacción de Cardano de
+  unos USD 0,10.
+
+| Casas activas | ARR de Aire | + originación por casa nueva |
+|---|---|---|
+| 10 | ≈ USD 7.900 | USD 1.800 |
+| 100 | ≈ USD 79.000 | USD 1.800 |
+| 1.000 | ≈ USD 792.000 | USD 1.800 |
+
+Con un costo fijo estimado de USD 2.000 por mes (operación y legal), el ARR
+solo cubre costos con unas **30 casas activas**, sin contar la originación.
+Aire no pone capital propio: el ingreso escala con las casas, no con el
+balance.
+
+Medido contra el capital administrado, Aire cobra **≈ 1,3% anual** (792 /
+60.000) más **3% de originación**, en el rango de lo que cobran los fondos
+inmobiliarios. Subirlo le quita atractivo al inversor, así que la palanca no
+es el fee sino el volumen:
+
+| Casas | Capital de inversores | ARR de Aire |
+|---|---|---|
+| 30 (equilibrio) | USD 1,8 M | ≈ USD 24.000 |
+| 100 | USD 6 M | ≈ USD 79.000 |
+| 1.000 | USD 60 M | ≈ USD 792.000 + originación |
+
+Frase para el pitch: "Cobramos 1,3% anual sobre lo administrado más 3% de
+originación, en línea con el mercado. El inversor se queda con ~10,7% en USD.
+El negocio escala con el capital que atraemos, y la tokenización en Cardano es
+lo que nos deja juntarlo de miles de microinversores."
+
+Hoy los fees no están en los contratos. Es el siguiente paso, y tiene dónde
+engancharse: el fondo ya registra on-chain el capital invertido (base del fee
+de administración) y el lease ya separa cada cuota en alquiler y ahorro (el
+fee de cobranza es una parte más).
 
 ## 4. Hoja de ruta (30 s)
 
@@ -80,5 +137,13 @@ transferible un crédito que hoy existe solo entre dos personas.
 - **¿Por qué Cardano?** El escrow hace cumplir las reglas sin depender de
   confiar en Aire. Las cuotas se pagan en una stablecoin, así el ahorro no se
   licúa.
-- **¿Cómo gana Aire?** Un fee por cuota y un fee de cierre. En el modelo de
-  crédito, un fee de originación y otro de administración de la cobranza.
+- **¿Cómo gana Aire?** Originación del 3% al vendedor, administración del 1%
+  anual sobre el capital invertido y 2% de cobranza por cuota: USD 792 de ARR
+  por casa más USD 1.800 al firmar (ver 3b).
+- **¿Y si Aire se escapa con la plata del fondo?** No puede: la plata sale
+  solo con 2 de 3 firmas de managers, solo al vendedor declarado y queda
+  registrada en el fondo. Lo hace cumplir el contrato, no la confianza.
+- **¿Escala a cientos de inversores?** Hoy todas las operaciones pasan por un
+  único UTxO del fondo, así que entra una por bloque. Lo siguiente es un
+  patrón de órdenes con un batcher, como los DEX de Cardano: cada inversor
+  deja su orden y un batcher aplica decenas por transacción.

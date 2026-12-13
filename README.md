@@ -297,6 +297,14 @@ work:**
 - **Why it is a business:** owners selling directly get a buyer who is
   already paying, buyers who banks cannot score get a path to ownership, and
   investors get rent-backed yield.
+- **How Aire earns (assumed fees):** 3% origination paid by the seller, 1% a
+  year management on the capital deployed in homes, and 2% of each
+  installment for collection. On a USD 60,000 home with an USD 800 installment
+  that is USD 792 of ARR per home plus USD 1,800 at signing; investors keep
+  about 10.7% a year in USD. Aire puts in no capital of its own, and at an
+  assumed USD 2,000 a month of fixed costs the ARR alone breaks even at about
+  30 active homes. The fees are not in the contracts yet.
+  Full breakdown: [`docs/pitch.md`](docs/pitch.md), section 3b.
 
 ## Team
 
