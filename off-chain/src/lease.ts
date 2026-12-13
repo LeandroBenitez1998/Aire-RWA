@@ -36,6 +36,8 @@ import {
   SettingsRef,
   bundledBlueprint,
 } from "./contract.js";
+import { decodeFundDatum, DEPLOY, encodeFundDatum, FLOW, withoutPosition, type FundDatum } from "./fund-datum.js";
+import { chainTime } from "./settings.js";
 
 // Off-chain bindings for the rent-to-own `lease` validator
 // (spec/rent-to-own.md, on-chain/validators/lease.ak). One parameterised
@@ -45,6 +47,8 @@ import {
 
 export const LEASE_TOKEN = stringToHex("lease");
 export const EQUITY_TOKEN = stringToHex("equity");
+/** Asset name of the investor fund's thread NFT (on-chain `aire.fund_name`). */
+export const FUND_TOKEN = stringToHex("fund");
 
 const BPS = 10_000n;
 
@@ -100,6 +104,10 @@ export type LeaseDatum = {
   period: bigint;
   /** POSIX ms by which the next installment is due; after it the operator may Default. */
   due: bigint;
+  /** Who sells the home; a fund Deploy pays `principal` here. */
+  seller: string;
+  /** What the fund paid for the home (0: not financed by the fund). */
+  principal: bigint;
 };
 
 /** The fixed terms chosen at Open; `paid` and `equity` start at zero, `due` at open + `period`. */
@@ -136,6 +144,15 @@ export type OpenLeaseInput = LeaseTerms & {
   residentAddress: string;
   operatorAddress: string;
   treasuryAddress: string;
+  /**
+   * Fund financing (Deploy): the treasury fund pays `principal` to
+   * `sellerAddress` in the same transaction. Omit (or 0) for a lease the fund
+   * does not finance.
+   */
+  principal?: bigint;
+  sellerAddress?: string;
+  /** Manager key hashes that will sign the Deploy (at least the fund's threshold). */
+  managerSigners?: string[];
 };
 
 const HASH = /^[0-9a-f]{56}$/;
@@ -158,6 +175,14 @@ export function validateTerms(t: OpenLeaseInput): void {
   if (t.period <= 0n) throw new Error("period must be > 0 ms");
   if (equityShare(t) <= 0n) {
     throw new Error("equity share of one installment rounds to 0: raise installment or equityBps");
+  }
+  const principal = t.principal ?? 0n;
+  if (principal < 0n) throw new Error("principal must be >= 0 units");
+  if (principal > 0n) {
+    if (!treasury.scriptHash) throw new Error("only a fund treasury (script address) can finance a lease");
+    if (t.sellerAddress === undefined) throw new Error("a financed lease needs the seller's address");
+    if (!deserializeAddress(t.sellerAddress).pubKeyHash) throw new Error("the seller must be a key address");
+    if ((t.managerSigners ?? []).length === 0) throw new Error("a financed lease needs the fund managers' signatures");
   }
 }
 
@@ -185,6 +210,8 @@ export function encodeLeaseDatum(d: LeaseDatum): Data {
     d.equity,
     d.period,
     d.due,
+    addressData(d.seller),
+    d.principal,
   ]);
 }
 
@@ -192,7 +219,7 @@ type DatumField = { bytes?: string; int?: number | bigint };
 
 export function decodeLeaseDatum(cbor: string, networkId: 0 | 1): LeaseDatum {
   const { fields } = deserializeDatum<{ fields: DatumField[] }>(cbor);
-  if (fields?.length !== 10) throw new Error("not a LeaseDatum");
+  if (fields?.length !== 12) throw new Error("not a LeaseDatum");
   const bytes = (i: number): string => {
     const b = fields[i]!.bytes;
     if (b === undefined) throw new Error(`LeaseDatum field ${i} is not bytes`);
@@ -216,6 +243,8 @@ export function decodeLeaseDatum(cbor: string, networkId: 0 | 1): LeaseDatum {
     equity: int(7),
     period: int(8),
     due: int(9),
+    seller: address(10),
+    principal: int(11),
   };
 }
 
@@ -255,7 +284,16 @@ export type LeaseContractInput = {
   settings: SettingsRef;
   /** Installments, rent and escrow are denominated in this asset. */
   payAsset: PayAsset;
+  /**
+   * Compiled, parameterised script of the investor fund (`FundContract.getScripts(seed).script`).
+   * Needed to Pay or Complete a lease whose treasury is that fund's address:
+   * the same transaction spends the fund state and grows it.
+   */
+  fundScript?: string;
 };
+
+/** The fund state a lease grows when its treasury is the fund's script address. */
+export type FundTreasury = { state: UTxO; script: string };
 
 export class LeaseContract {
   private readonly provider: GiftCardProvider;
@@ -264,8 +302,10 @@ export class LeaseContract {
   private readonly payAsset: PayAsset;
   private readonly builder: TxBuilder;
   private readonly networkId: 0 | 1;
+  private readonly fundScript: string | undefined;
 
   constructor(input: LeaseContractInput) {
+    this.fundScript = input.fundScript;
     this.provider = input.provider;
     this.wallet = input.wallet;
     this.settings = input.settings;
@@ -362,7 +402,23 @@ export class LeaseContract {
       equity: 0n,
       period: input.period,
       due: BigInt(Date.now()) + input.period,
+      // Unfinanced leases name the operator; nothing is paid to it.
+      seller: input.sellerAddress ?? input.operatorAddress,
+      principal: input.principal ?? 0n,
     };
+    const fund = datum.principal > 0n ? await this.fundTreasury(datum.treasury) : undefined;
+    const deploy =
+      fund === undefined
+        ? []
+        : deployParts(
+            fund,
+            payUnit(this.payAsset),
+            datum,
+            scripts.policyId,
+            input.managerSigners ?? [],
+            (await this.provider.fetchProtocolParameters(Number.NaN)).coinsPerUtxoSize,
+            await this.settingsUtxo(),
+          );
 
     const built = await this.builder.build(
       [
@@ -381,6 +437,7 @@ export class LeaseContract {
           label: "lease",
         }),
         signersOf(datum),
+        ...deploy,
       ],
       { payer: this.wallet },
     );
@@ -395,9 +452,33 @@ export class LeaseContract {
   pay = async (seed: SeedUtxo): Promise<BuiltTx> => {
     const state = await this.requireLease(seed);
     const { coinsPerUtxoSize } = await this.provider.fetchProtocolParameters(Number.NaN); // NaN = current epoch
-    const parts = payParts(state, this.payAsset, await this.settingsUtxo(), coinsPerUtxoSize);
+    const parts = payParts(state, this.payAsset, await this.settingsUtxo(), coinsPerUtxoSize, {
+      // The chain's time, so the lower bound never starts ahead of the node's slot.
+      now: await chainTime(this.provider),
+      fund: await this.fundTreasury(state.datum.treasury),
+    });
     return this.builder.build(parts, { payer: this.wallet });
   };
+
+  /**
+   * The fund state to grow when `treasury` is a script address, else undefined
+   * (a key treasury gets a tagged output). Throws when the fund script is
+   * missing or is not the treasury's.
+   */
+  private async fundTreasury(treasury: string): Promise<FundTreasury | undefined> {
+    const { scriptHash } = deserializeAddress(treasury);
+    if (!scriptHash) return undefined;
+    if (this.fundScript === undefined) {
+      throw new Error(`The treasury ${treasury} is a script: pass the fund's script (fundScript / FUND_SEED) to pay into it`);
+    }
+    if (resolveScriptHash(this.fundScript, LANGUAGE_VERSION) !== scriptHash) {
+      throw new Error(`fundScript does not hash to the treasury's script ${scriptHash}`);
+    }
+    const unit = scriptHash + FUND_TOKEN;
+    const [state] = await this.provider.fetchAddressUTxOs(treasury, unit);
+    if (state === undefined) throw new Error(`No fund state (${unit}) at ${treasury}`);
+    return { state, script: this.fundScript };
+  }
 
   /**
    * Complete a lease whose equity reached the target: burn the thread NFT and
@@ -406,7 +487,14 @@ export class LeaseContract {
    * the ownership record. Fails while paused.
    */
   complete = async (seed: SeedUtxo): Promise<BuiltTx> => {
-    const parts = completeParts(await this.requireLease(seed), await this.settingsUtxo());
+    const state = await this.requireLease(seed);
+    const fund = await this.fundTreasury(state.datum.treasury);
+    const { coinsPerUtxoSize } = await this.provider.fetchProtocolParameters(Number.NaN);
+    const parts = completeParts(
+      state,
+      await this.settingsUtxo(),
+      fund && { fund, payAsset: this.payAsset, coinsPerUtxoSize },
+    );
     return this.builder.build(parts, { payer: this.wallet });
   };
 
@@ -460,16 +548,119 @@ function leaseScript(scripts: LeaseScripts) {
   return { code: scripts.script, version: LANGUAGE_VERSION };
 }
 
-/** Parts of a `Pay` transaction. */
+/**
+ * Spend the fund state and recreate it at the same address with `amount` more
+ * of the payment asset: how rent and escrow reach a fund treasury
+ * (spec/fund.md). On a Pay the datum is copied byte for byte; on a Complete
+ * (`closing`, the lease's script hash) that lease's position is removed.
+ * Lovelace only grows (a larger token quantity can raise min-UTxO); in an ADA
+ * fund the payment asset is the lovelace.
+ */
+function growFundParts(
+  fund: FundTreasury,
+  unit: string,
+  amount: bigint,
+  coinsPerUtxoSize: number,
+  closing?: string,
+) {
+  const value = valueOf(fund.state);
+  const grownValue = { ...value, [unit]: (value[unit] ?? 0n) + amount };
+  const content = fund.state.output.plutusData!;
+  const data =
+    closing === undefined
+      ? { type: "CBOR" as const, content }
+      : encodeFundDatum(withoutPosition(decodeFundDatum(content), closing));
+  const statePart = (v: Record<string, bigint>) =>
+    output({
+      address: fund.state.output.address,
+      value: v,
+      datum: { type: "inline", data },
+      label: "fund",
+    });
+  const lovelace =
+    unit === "lovelace"
+      ? grownValue.lovelace!
+      : maxOf(grownValue.lovelace ?? 0n, minCoin(statePart(grownValue), { coinsPerUtxoSize }));
+  return [
+    spend.plutus({
+      utxo: fund.state,
+      script: { code: fund.script, version: LANGUAGE_VERSION },
+      redeemer: { data: FLOW },
+      label: "fundState",
+    }),
+    statePart({ ...grownValue, lovelace }),
+  ];
+}
+
+/**
+ * Parts of a Deploy, added to the lease's Open: the fund state pays
+ * `principal` to `seller` from its cash and records the position
+ * `(leaseHash, principal)`. Managers sign; Settings is read (fails while
+ * paused). Lovelace of a token fund never falls; in an ADA fund it is the cash.
+ */
+export function deployParts(
+  fund: FundTreasury,
+  unit: string,
+  lease: Pick<LeaseDatum, "seller" | "principal">,
+  leaseHash: string,
+  managerSigners: string[],
+  coinsPerUtxoSize: number,
+  settingsUtxo: UTxO,
+) {
+  const { principal, seller } = lease;
+  if (principal <= 0n) throw new Error("a Deploy needs principal > 0");
+  if (managerSigners.length === 0) throw new Error("a Deploy needs the fund managers' signatures");
+  const value = valueOf(fund.state);
+  const cash = value[unit] ?? 0n;
+  if (cash < principal) throw new Error(`the fund has ${cash} in cash, less than the principal ${principal}`);
+  const before: FundDatum = decodeFundDatum(fund.state.output.plutusData!);
+  if (before.positions.some(([key]) => key === leaseHash)) throw new Error(`the fund already financed lease ${leaseHash}`);
+  const after: FundDatum = { ...before, positions: [[leaseHash, principal], ...before.positions] };
+  const spentValue = { ...value, [unit]: cash - principal };
+  const statePart = (v: Record<string, bigint>) =>
+    output({
+      address: fund.state.output.address,
+      value: v,
+      datum: { type: "inline", data: encodeFundDatum(after) },
+      label: "fund",
+    });
+  return [
+    spend.plutus({
+      utxo: fund.state,
+      script: { code: fund.script, version: LANGUAGE_VERSION },
+      redeemer: { data: DEPLOY },
+      label: "fundState",
+    }),
+    statePart(
+      unit === "lovelace"
+        ? spentValue
+        : // The datum grew: lovelace never falls, and rises if min-UTxO needs it.
+          { ...spentValue, lovelace: maxOf(value.lovelace ?? 0n, minCoin(statePart(spentValue), { coinsPerUtxoSize })) },
+    ),
+    output({ address: seller, value: { [unit]: principal }, label: "seller" }),
+    referenceInput({ utxo: settingsUtxo, label: "settings" }),
+    [...new Set(managerSigners)].map((keyHash) => guard.pubKey({ keyHash })),
+  ];
+}
+
+/**
+ * Parts of a `Pay` transaction. `now` (POSIX ms) is the validity lower bound
+ * and must be before `due`. With `fund`, the treasury is the fund's script:
+ * the rent grows its state in this same transaction.
+ */
 export function payParts(
   state: LeaseState,
   payAsset: PayAsset,
   settingsUtxo: UTxO,
   coinsPerUtxoSize: number,
+  { now, fund }: { now: number; fund?: FundTreasury },
 ) {
   const { utxo, datum, scripts } = state;
   if (datum.equity >= datum.equityTarget) {
     throw new Error("Equity target reached: complete the lease instead of paying");
+  }
+  if (BigInt(now) >= datum.due) {
+    throw new Error(`Installment overdue since ${new Date(Number(datum.due)).toISOString()}: Pay is closed, only Default`);
   }
   const e = equityShare(datum);
   const rent = datum.installment - e;
@@ -516,13 +707,21 @@ export function payParts(
     }),
     referenceInput({ utxo: settingsUtxo, label: "settings" }),
     leaseOutput,
-    rentOutput,
+    ...(fund === undefined ? [rentOutput] : growFundParts(fund, unit, rent, coinsPerUtxoSize)),
     output({ address: datum.resident, value: { [scripts.equityUnit]: e }, label: "equityToResident" }),
+    validity({ from: now }),
   ];
 }
 
-/** Parts of a `Complete` transaction. */
-export function completeParts(state: LeaseState, settingsUtxo: UTxO) {
+/**
+ * Parts of a `Complete` transaction. With `treasury`, the escrow's payment
+ * asset grows the fund state; a token lease's min-ADA returns to the payer.
+ */
+export function completeParts(
+  state: LeaseState,
+  settingsUtxo: UTxO,
+  treasury?: { fund: FundTreasury; payAsset: PayAsset; coinsPerUtxoSize: number },
+) {
   const { utxo, datum, scripts } = state;
   if (datum.equity < datum.equityTarget) {
     throw new Error(`Equity ${datum.equity} has not reached the target ${datum.equityTarget}`);
@@ -536,7 +735,15 @@ export function completeParts(state: LeaseState, settingsUtxo: UTxO) {
       label: "burnLease",
     }),
     referenceInput({ utxo: settingsUtxo, label: "settings" }),
-    output({ address: datum.treasury, value: escrowOf(state), datum: tagOf(state), label: "escrow" }),
+    ...(treasury === undefined
+      ? [output({ address: datum.treasury, value: escrowOf(state), datum: tagOf(state), label: "escrow" })]
+      : growFundParts(
+          treasury.fund,
+          payUnit(treasury.payAsset),
+          quantityOf(utxo, payUnit(treasury.payAsset)),
+          treasury.coinsPerUtxoSize,
+          scripts.policyId,
+        )),
     signersOf(datum),
   ];
 }

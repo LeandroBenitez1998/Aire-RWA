@@ -1,8 +1,10 @@
 use aiken/collection/dict
 use aiken/collection/list
+use aiken/collection/pairs
 use aiken/crypto.{VerificationKeyHash}
 use aiken/interval.{Finite, Interval, IntervalBound}
 use aiken/primitive/bytearray
+use aire.{FundDatum, LeaseDatum, equity_share, fund_name, lease_name}
 use cardano/address.{Address, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId, add, from_asset, from_lovelace}
 use cardano/transaction.{
@@ -18,22 +20,6 @@ use protocol_settings
 // lease: its hash is both the policy of the `lease` thread NFT / `equity`
 // tokens and the script address of the escrow UTxO.
 
-pub type LeaseDatum {
-  resident: Address,
-  operator: VerificationKeyHash,
-  treasury: Address,
-  installment: Int,
-  equity_bps: Int,
-  equity_target: Int,
-  paid: Int,
-  equity: Int,
-  /// Milliseconds between installments.
-  period: Int,
-  /// POSIX ms by which the next installment is due (grace included); after
-  /// it the operator may `Default`.
-  due: Int,
-}
-
 pub type MintAction {
   Open
   Settle
@@ -46,14 +32,7 @@ pub type SpendAction {
   Default
 }
 
-const lease_name = "lease"
-
 const equity_name = "equity"
-
-/// Equity share of one installment, in base units of the payment asset.
-pub fn equity_share(d: LeaseDatum) -> Int {
-  d.installment * d.equity_bps / 10000
-}
 
 /// The resident signs with the payment key of their address.
 pub fn resident_key(d: LeaseDatum) -> VerificationKeyHash {
@@ -80,6 +59,7 @@ fn valid_terms(d: LeaseDatum) -> Bool {
     equity_share(d) > 0,
     d.period > 0,
     d.due > 0,
+    d.principal >= 0,
   }
 }
 
@@ -120,6 +100,50 @@ fn minted(tx: Transaction, policy_id: PolicyId) -> Pairs<AssetName, Int> {
   tx.mint |> assets.tokens(policy_id) |> dict.to_pairs()
 }
 
+/// A lease that claims `principal > 0` is financed by its treasury fund in the
+/// same transaction: the fund state hands out exactly `principal`, records it
+/// as this lease's position, and the seller (a key address) receives at least
+/// that much. The fund enforces the same from its side (spec/fund.md, Deploy).
+fn financed(
+  tx: Transaction,
+  d: LeaseDatum,
+  policy_id: PolicyId,
+  paid_in: fn(Output) -> Int,
+) -> Bool {
+  if d.principal == 0 {
+    True
+  } else {
+    when d.treasury.payment_credential is {
+      VerificationKey(_) -> False
+      Script(fund) -> {
+        let is_state = fn(o: Output) {
+          o.address == d.treasury && assets.quantity_of(
+            o.value,
+            fund,
+            fund_name,
+          ) == 1
+        }
+        expect [state_in] = list.filter(tx.inputs, fn(i) { is_state(i.output) })
+        expect [state_out] = list.filter(tx.outputs, is_state)
+        expect InlineDatum(raw) = state_out.datum
+        expect next: FundDatum = raw
+        and {
+          paid_in(state_in.output) - paid_in(state_out) == d.principal,
+          pairs.get_first(next.positions, policy_id) == Some(d.principal),
+          when d.seller.payment_credential is {
+            VerificationKey(_) -> True
+            Script(_) -> False
+          },
+          list.any(
+            tx.outputs,
+            fn(o) { o.address == d.seller && paid_in(o) >= d.principal },
+          ),
+        }
+      }
+    }
+  }
+}
+
 validator lease(
   seed: OutputReference,
   pay_policy: PolicyId,
@@ -151,6 +175,12 @@ validator lease(
           valid_terms(d),
           signed(tx, resident_key(d)),
           signed(tx, d.operator),
+          financed(
+            tx,
+            d,
+            policy_id,
+            fn(o) { assets.quantity_of(o.value, pay_policy, pay_name) },
+          ),
         }
       }
       // Amounts are enforced by the spend handler of the lease input.
@@ -190,6 +220,35 @@ validator lease(
         },
       )
     }
+    // Rent (Pay) or escrow (Complete) reaching the treasury. A key treasury
+    // gets a tagged output. A script treasury is the investor fund: its state
+    // UTxO (the one holding the `fund` thread NFT under the script's own
+    // policy) is spent and recreated at the same address with the payment
+    // asset grown by exactly `amount`, and no fund share is minted or burned
+    // (spec/fund.md).
+    let into_treasury = fn(amount: Int) {
+      when d.treasury.payment_credential is {
+        VerificationKey(_) -> delivers(d.treasury, amount)
+        Script(fund) -> {
+          let is_state = fn(o: Output) {
+            o.address == d.treasury && assets.quantity_of(
+              o.value,
+              fund,
+              fund_name,
+            ) == 1
+          }
+          expect [state_in] = list.filter(
+            tx.inputs,
+            fn(i) { is_state(i.output) },
+          )
+          expect [state_out] = list.filter(tx.outputs, is_state)
+          and {
+            paid_in(state_out) == paid_in(state_in.output) + amount,
+            dict.is_empty(assets.tokens(tx.mint, fund)),
+          }
+        }
+      }
+    }
     let equity_of = fn(v: Assets) {
       assets.quantity_of(v, policy_id, equity_name)
     }
@@ -214,6 +273,13 @@ validator lease(
             }
           },
         )
+        // Finite lower bound strictly before `due`: after it, only Default.
+        expect  
+            Interval {
+              lower_bound: IntervalBound { bound_type: Finite(now), .. },
+              ..
+            }
+          = tx.validity_range
         expect [cont] = list.filter(
           tx.outputs,
           fn(o) { o.address.payment_credential == Script(policy_id) },
@@ -221,6 +287,7 @@ validator lease(
         expect InlineDatum(raw) = cont.datum
         expect next: LeaseDatum = raw
         and {
+          now < d.due,
           !paused(),
           d.equity < d.equity_target,
           minted(tx, policy_id) == [Pair(equity_name, e)],
@@ -237,7 +304,7 @@ validator lease(
             equity: d.equity + e,
             due: d.due + d.period,
           },
-          delivers(d.treasury, d.installment - e),
+          into_treasury(d.installment - e),
           to_resident >= held + e,
         }
       }
@@ -247,7 +314,7 @@ validator lease(
           signed(tx, resident_key(d)),
           signed(tx, d.operator),
           minted(tx, policy_id) == [Pair(lease_name, -1)],
-          delivers(d.treasury, paid_in(own.output)),
+          into_treasury(paid_in(own.output)),
         }
       // Never gated by pause: savings cannot be trapped (invariant 5).
       Exit -> {
@@ -324,6 +391,8 @@ fn terms(paid: Int, equity: Int) -> LeaseDatum {
     equity,
     period: 1_000,
     due: 10_000,
+    seller: treasury,
+    principal: 0,
   }
 }
 
@@ -437,6 +506,8 @@ fn pay_tx(pay: (PolicyId, AssetName), d: LeaseDatum) -> Transaction {
       ),
     ],
     mint: from_asset(policy, equity_name, 250_000),
+    // Pay needs a finite lower bound before `due`.
+    validity_range: interval.after(d.due - 1),
   }
     |> with_settings(False)
 }
@@ -672,20 +743,30 @@ test pay_fails_equity_to_other_stake_credential() fail {
   )
 }
 
-test pay_succeeds_to_script_treasury() {
-  let fund = address.from_script(
-    #"55555555555555555555555555555555555555555555555555555555",
-  )
-  let d = LeaseDatum { ..terms(0, 0), treasury: fund }
+// A tagged rent output at a script treasury no longer counts: the state
+// UTxO must be spent and grown in the same transaction.
+test pay_fails_to_script_treasury_without_state_input() fail {
+  let d = LeaseDatum { ..terms(0, 0), treasury: fund_addr }
   let tx = pay_tx(ada, d)
-  expect [cont, _, _] = tx.outputs
-  let tx = rent_to(tx, fund)
+  expect [_, _, eq] = tx.outputs
+  let tag: Data = mock_output_reference(1)
   let next = LeaseDatum { ..d, paid: 1, equity: 250_000, due: d.due + d.period }
-  let fixed = Transaction {
-    ..tx,
-    outputs: [lease_output(ada, next), ..list.drop(tx.outputs, 1)],
-  }
-  cont.address == address.from_script(policy) && run_spend(ada, d, Pay, fixed)
+  run_spend(
+    ada,
+    d,
+    Pay,
+    Transaction {
+      ..tx,
+      outputs: [
+        lease_output(ada, next),
+        Output {
+          ..key_output(fund_addr, from_lovelace(750_000)),
+          datum: InlineDatum(tag),
+        },
+        eq,
+      ],
+    },
+  )
 }
 
 test open_fails_with_script_resident() fail {
@@ -975,4 +1056,313 @@ test pay_fails_without_advancing_due() fail {
 
 test open_fails_with_zero_period() fail {
   run_mint(ada, Open, open_tx(LeaseDatum { ..terms(0, 0), period: 0 }))
+}
+
+// ---- Pay validity: finite lower bound strictly before `due` ----
+
+test pay_succeeds_prepaying_well_before_due() {
+  let d = terms(0, 0)
+  run_spend(
+    ada,
+    d,
+    Pay,
+    Transaction { ..pay_tx(ada, d), validity_range: interval.after(0) },
+  )
+}
+
+test pay_fails_without_lower_bound() fail {
+  let d = terms(0, 0)
+  run_spend(
+    ada,
+    d,
+    Pay,
+    Transaction { ..pay_tx(ada, d), validity_range: interval.everything },
+  )
+}
+
+test pay_fails_at_due() fail {
+  let d = terms(0, 0)
+  run_spend(
+    ada,
+    d,
+    Pay,
+    Transaction { ..pay_tx(ada, d), validity_range: interval.after(d.due) },
+  )
+}
+
+test pay_fails_after_due() fail {
+  let d = terms(0, 0)
+  run_spend(
+    ada,
+    d,
+    Pay,
+    Transaction { ..pay_tx(ada, d), validity_range: interval.after(d.due + 1) },
+  )
+}
+
+// ---- Thin Settle mint: the spend rejects a bad amount ----
+
+test settle_mint_cannot_slip_extra_equity_past_pay() fail {
+  let tx = Transaction {
+    ..pay_tx(ada, terms(0, 0)),
+    mint: from_asset(policy, equity_name, 250_001),
+  }
+  run_mint(ada, Settle, tx) && run_spend(ada, terms(0, 0), Pay, tx)
+}
+
+// ---- Equity is a receipt: only Exit burns it ----
+
+test complete_fails_burning_equity() fail {
+  let tx = settle_tx(
+    terms(2, 500_000),
+    from_asset(policy, lease_name, -1) |> add(policy, equity_name, -500_000),
+    treasury,
+  )
+    |> with_settings(False)
+  run_spend(ada, terms(2, 500_000), Complete, tx)
+}
+
+test default_fails_burning_equity() fail {
+  let d = terms(1, 250_000)
+  run_spend(
+    ada,
+    d,
+    Default,
+    Transaction {
+      ..default_tx(d, d.due + 1),
+      mint: from_asset(policy, lease_name, -1)
+        |> add(policy, equity_name, -250_000),
+    },
+  )
+}
+
+test complete_and_default_burn_only_the_nft_exit_burns_equity() {
+  let only_nft = from_asset(policy, lease_name, -1)
+  let d = terms(1, 250_000)
+  and {
+    run_spend(
+      ada,
+      terms(2, 500_000),
+      Complete,
+      settle_tx(terms(2, 500_000), only_nft, treasury) |> with_settings(False),
+    ),
+    run_spend(ada, d, Default, default_tx(d, d.due + 1)),
+    run_spend(ada, d, Exit, exited(resident)),
+  }
+}
+
+// ---- Script treasury: the lease grows the fund state in the same tx ----
+
+const fund_hash = #"55555555555555555555555555555555555555555555555555555555"
+
+const fund_addr: Address = address.from_script(fund_hash)
+
+const fund_ref: OutputReference = mock_output_reference(5)
+
+fn fund_state(pay: (PolicyId, AssetName), amount: Int) -> Output {
+  let raw: Data = 7
+  Output {
+    address: fund_addr,
+    value: from_lovelace(2_000_000)
+      |> assets.merge(pay_value(pay, amount))
+      |> add(fund_hash, fund_name, 1),
+    datum: InlineDatum(raw),
+    reference_script: None,
+  }
+}
+
+// Pay into the fund: lease + fund state in, lease + grown state + equity out.
+fn fund_pay_tx(pay: (PolicyId, AssetName), grow: Int) -> Transaction {
+  let d = LeaseDatum { ..terms(0, 0), treasury: fund_addr }
+  let next = LeaseDatum { ..d, paid: 1, equity: 250_000, due: d.due + d.period }
+  Transaction {
+    ..placeholder,
+    inputs: [
+      lease_input(pay, d),
+      Input { output_reference: fund_ref, output: fund_state(pay, 10_000_000) },
+    ],
+    outputs: [
+      lease_output(pay, next),
+      fund_state(pay, 10_000_000 + grow),
+      key_output(
+        resident,
+        from_lovelace(2_000_000) |> add(policy, equity_name, 250_000),
+      ),
+    ],
+    mint: from_asset(policy, equity_name, 250_000),
+    validity_range: interval.after(d.due - 1),
+  }
+    |> with_settings(False)
+}
+
+fn fund_terms(paid: Int, equity: Int) -> LeaseDatum {
+  LeaseDatum { ..terms(paid, equity), treasury: fund_addr }
+}
+
+test pay_succeeds_growing_fund_state_by_rent_tusdm() {
+  run_spend(tusdm, fund_terms(0, 0), Pay, fund_pay_tx(tusdm, 750_000))
+}
+
+test pay_succeeds_growing_fund_state_by_rent_ada() {
+  run_spend(ada, fund_terms(0, 0), Pay, fund_pay_tx(ada, 750_000))
+}
+
+test pay_fails_growing_fund_state_by_less_than_rent() fail {
+  run_spend(tusdm, fund_terms(0, 0), Pay, fund_pay_tx(tusdm, 749_999))
+}
+
+test pay_fails_growing_fund_state_by_more_than_rent() fail {
+  run_spend(tusdm, fund_terms(0, 0), Pay, fund_pay_tx(tusdm, 750_001))
+}
+
+test pay_fails_without_consuming_fund_state() fail {
+  let tx = fund_pay_tx(tusdm, 750_000)
+  expect [lease_in, _] = tx.inputs
+  run_spend(
+    tusdm,
+    fund_terms(0, 0),
+    Pay,
+    Transaction { ..tx, inputs: [lease_in] },
+  )
+}
+
+test pay_fails_when_fund_shares_change() fail {
+  let tx = fund_pay_tx(tusdm, 750_000)
+  run_spend(
+    tusdm,
+    fund_terms(0, 0),
+    Pay,
+    Transaction { ..tx, mint: tx.mint |> add(fund_hash, "share", 1) },
+  )
+}
+
+test pay_fails_into_fund_while_paused() fail {
+  run_spend(
+    tusdm,
+    fund_terms(0, 0),
+    Pay,
+    fund_pay_tx(tusdm, 750_000) |> with_settings(True),
+  )
+}
+
+fn fund_complete_tx(grow: Int) -> Transaction {
+  let d = fund_terms(2, 500_000)
+  Transaction {
+    ..placeholder,
+    inputs: [
+      lease_input(tusdm, d),
+      Input {
+        output_reference: fund_ref,
+        output: fund_state(tusdm, 10_000_000),
+      },
+    ],
+    outputs: [fund_state(tusdm, 10_000_000 + grow)],
+    mint: from_asset(policy, lease_name, -1),
+    extra_signatories: [resident_vkh, operator],
+  }
+    |> with_settings(False)
+}
+
+test complete_succeeds_growing_fund_state_by_escrow() {
+  run_spend(tusdm, fund_terms(2, 500_000), Complete, fund_complete_tx(500_000))
+}
+
+test complete_fails_growing_fund_state_short() fail {
+  run_spend(tusdm, fund_terms(2, 500_000), Complete, fund_complete_tx(499_999))
+}
+
+test complete_fails_without_consuming_fund_state() fail {
+  let tx = fund_complete_tx(500_000)
+  expect [lease_in, _] = tx.inputs
+  run_spend(
+    tusdm,
+    fund_terms(2, 500_000),
+    Complete,
+    Transaction { ..tx, inputs: [lease_in] },
+  )
+}
+
+// Open financed by the fund (Deploy, spec/fund.md): 6 leaves the fund state
+// and reaches the seller in the same transaction.
+fn financed_open(state_after: Int, to_seller: Int) -> Transaction {
+  financed_open_with(state_after, to_seller, [Pair(policy, 6_000_000)])
+}
+
+fn financed_open_with(
+  state_after: Int,
+  to_seller: Int,
+  positions: Pairs<ByteArray, Int>,
+) -> Transaction {
+  let d = LeaseDatum {
+    ..terms(0, 0),
+    treasury: fund_addr,
+    principal: 6_000_000,
+  }
+  let tx = open_tx(d)
+  Transaction {
+    ..tx,
+    inputs: [
+      Input { output_reference: fund_ref, output: fund_state(ada, 10_000_000) },
+      ..tx.inputs
+    ],
+    outputs: [
+      {
+        let raw: Data = FundDatum { shares: 10_000_000, positions }
+        Output { ..fund_state(ada, state_after), datum: InlineDatum(raw) }
+      },
+      key_output(d.seller, from_lovelace(to_seller)),
+      ..tx.outputs
+    ],
+  }
+}
+
+test open_financed_by_the_fund_succeeds() {
+  run_mint(ada, Open, financed_open(4_000_000, 6_000_000))
+}
+
+test open_financed_fails_when_the_fund_pays_less() fail {
+  run_mint(ada, Open, financed_open(4_000_001, 6_000_000))
+}
+
+test open_financed_fails_when_the_seller_gets_less() fail {
+  run_mint(ada, Open, financed_open(4_000_000, 5_999_999))
+}
+
+test open_with_principal_fails_without_the_fund() fail {
+  run_mint(
+    ada,
+    Open,
+    open_tx(LeaseDatum { ..terms(0, 0), principal: 6_000_000 }),
+  )
+}
+
+test open_fails_with_negative_principal() fail {
+  run_mint(ada, Open, open_tx(LeaseDatum { ..terms(0, 0), principal: -1 }))
+}
+
+// A withdraw that happens to hand out `principal` is not a Deploy: the fund
+// records no position for this lease (verifier advisory A4).
+test open_financed_fails_without_its_position_in_the_fund() fail {
+  run_mint(ada, Open, financed_open_with(4_000_000, 6_000_000, []))
+}
+
+// A script seller could be the fund state itself (verifier advisory A2).
+test open_financed_fails_with_a_script_seller() fail {
+  let tx = financed_open(4_000_000, 6_000_000)
+  expect [state, _, opened] = tx.outputs
+  expect InlineDatum(raw) = opened.datum
+  expect d: LeaseDatum = raw
+  let moved: Data = LeaseDatum { ..d, seller: fund_addr }
+  run_mint(
+    ada,
+    Open,
+    Transaction {
+      ..tx,
+      outputs: [
+        state,
+        key_output(fund_addr, from_lovelace(6_000_000)),
+        Output { ..opened, datum: InlineDatum(moved) },
+      ],
+    },
+  )
 }

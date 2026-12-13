@@ -26,7 +26,7 @@ const ROLES: { id: Role; label: string }[] = [
 // Left rail on desktop, top bar on mobile. Each role only sees its own sections.
 export function AppSidebar({ role, onRoleChange, sections, active, onSectionChange }: AppSidebarProps) {
   return (
-    <aside className="flex shrink-0 flex-col gap-4 border-b bg-[#0b2547] p-4 text-white md:sticky md:top-0 md:h-dvh md:w-60 md:border-r md:border-b-0">
+    <aside className="flex shrink-0 flex-col gap-4 border-b bg-[#0b2547] p-4 text-white md:sticky md:top-0 md:h-dvh md:w-60 md:border-r md:border-b-0 print:hidden">
       <Link href="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
         <Image src="/aire-mark.png" alt="" width={24} height={24} />
         Aire

@@ -12,10 +12,10 @@ import {
   waitForTx,
   waitUntil,
 } from "./node.js";
-import { MeshWallet } from "@meshsdk/core";
+import { deserializeAddress, MeshWallet } from "@meshsdk/core";
 import { LeaseContract, parseSeed, payAssetFromEnv, payUnit, requireSigner, type PayAsset } from "./lease.js";
 import { launchSettings } from "./settings.js";
-import { FundContract, payoutFor } from "./fund.js";
+import { FundContract, payoutFor, requireManagers } from "./fund.js";
 
 // Runnable entry point for `just dev` / `npm start` and the Settings and gift
 // card commands. It submits real transactions when the blueprint is bundled and
@@ -34,7 +34,10 @@ import { FundContract, payoutFor } from "./fund.js";
 //   npx tsx src/cli.ts fund-deposit <fund-seed> <amount> | fund-withdraw <fund-seed> <shares>
 //   npx tsx src/cli.ts fund-status <fund-seed>
 //
-// Fund deposits and withdrawals are signed by INVESTOR_MNEMONIC (else MNEMONIC).
+// Fund deposits and withdrawals are signed by INVESTOR_MNEMONIC (else MNEMONIC)
+// and fail while the protocol is paused. lease-pay / lease-complete on a lease
+// whose treasury is the fund need FUND_SEED (the fund's seed, txhash#index):
+// the same transaction grows the fund state.
 //
 // Lease amounts are base units of PAY_ASSET (ada → lovelace, tusdm → 1e-6 USDM).
 // MNEMONIC is the operator's wallet (it pays fees). Open, complete and exit
@@ -219,6 +222,43 @@ async function redeem(createTxHash: string): Promise<void> {
 
 // ---------------------------------- lease -----------------------------------
 
+/**
+ * The fund's managers (FUND_MANAGERS: comma-separated key hashes) and
+ * threshold (FUND_THRESHOLD). Both are fund parameters: they set its address.
+ */
+function fundManagersFromEnv(): { managers: string[]; threshold: number } {
+  const managers = (process.env.FUND_MANAGERS ?? "")
+    .split(",")
+    .map((k) => k.trim())
+    .filter((k) => k !== "");
+  const threshold = Number(process.env.FUND_THRESHOLD ?? "");
+  if (managers.length === 0 || !Number.isInteger(threshold)) {
+    throw new Error("Set FUND_MANAGERS (comma-separated key hashes) and FUND_THRESHOLD (how many must sign).");
+  }
+  return { managers, threshold };
+}
+
+/** Manager wallets that sign a Deploy or Settle (MANAGER_MNEMONICS, one mnemonic per `;`). */
+async function managerWallets(env: GiftCardEnv, provider: Awaited<ReturnType<typeof connect>>["provider"]) {
+  const phrases = (process.env.MANAGER_MNEMONICS ?? "")
+    .split(";")
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+  return Promise.all(
+    phrases.map(async (words) => {
+      const w = new MeshWallet({
+        networkId: env.networkId,
+        fetcher: provider,
+        submitter: provider,
+        key: { type: "mnemonic", words: words.split(/\s+/) },
+      });
+      await w.init();
+      const keyHash = deserializeAddress(await w.getChangeAddress()).pubKeyHash;
+      return { wallet: w, keyHash };
+    }),
+  );
+}
+
 async function connectLease() {
   const env = requireEnv();
   const { settings, wallet, provider } = await connect();
@@ -235,9 +275,15 @@ async function connectLease() {
     });
     await resident.init();
   }
+  // A lease whose treasury is the fund pays into the fund state: FUND_SEED names it.
+  const fundSeed = process.env.FUND_SEED?.trim();
+  const fundScript = fundSeed
+    ? new FundContract({ provider, network, wallet, payAsset, settings: settings.ref, ...fundManagersFromEnv() })
+        .getScripts(parseSeed(fundSeed)).script
+    : undefined;
   const lease = (w: MeshWallet) =>
-    new LeaseContract({ provider, network, wallet: w, settings: settings.ref, payAsset });
-  return { env, wallet, resident, provider, payAsset, lease };
+    new LeaseContract({ provider, network, wallet: w, settings: settings.ref, payAsset, fundScript });
+  return { env, wallet, resident, provider, payAsset, lease, settings, network };
 }
 
 function txLink(env: GiftCardEnv, txHash: string): string {
@@ -258,16 +304,25 @@ function bigintArg(name: string, text: string | undefined): bigint {
 const THIRTY_DAYS_MS = 30n * 24n * 60n * 60n * 1000n;
 
 async function leaseOpen(args: string[]): Promise<void> {
-  const [residentAddress, treasuryAddress, installment, bps, target, period] = args;
+  const [residentAddress, treasuryAddress, installment, bps, target, period, principalText, sellerAddress] = args;
   if (residentAddress === undefined || treasuryAddress === undefined) {
-    throw new Error("usage: lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target> [period-ms]");
+    throw new Error(
+      "usage: lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target> [period-ms] [principal seller-addr]",
+    );
   }
+  const principal = principalText === undefined ? 0n : bigintArg("principal", principalText);
   const { env, wallet, resident, provider, payAsset, lease } = await connectLease();
   const operatorAddress = await wallet.getChangeAddress();
   if (await topupOnDevnet(provider, operatorAddress, "10000")) {
     console.log(`Funded ${operatorAddress.slice(0, 20)}… from the devnet faucet.`);
   }
-  const signers = resident ? [wallet, resident] : [wallet];
+  // A financed lease is also the fund's Deploy: the managers sign it too.
+  const managers = principal > 0n ? await managerWallets(env, provider) : [];
+  if (principal > 0n) {
+    const { managers: keys, threshold } = fundManagersFromEnv();
+    requireManagers(managers.map((m) => m.keyHash), keys, threshold);
+  }
+  const signers = [...(resident ? [wallet, resident] : [wallet]), ...managers.map((m) => m.wallet)];
   requireSigner(residentAddress, await Promise.all(signers.map((w) => w.getChangeAddress())), "The resident");
   const { built, seed } = await lease(wallet).open({
     residentAddress,
@@ -277,6 +332,9 @@ async function leaseOpen(args: string[]): Promise<void> {
     equityBps: bigintArg("equity-bps", bps),
     equityTarget: bigintArg("target", target),
     period: period === undefined ? THIRTY_DAYS_MS : bigintArg("period-ms", period),
+    principal,
+    sellerAddress,
+    managerSigners: managers.map((m) => m.keyHash),
   });
   await built.sign({ signers });
   await built.submit();
@@ -322,8 +380,7 @@ async function leaseAct(action: "pay" | "complete" | "exit" | "default", seedTex
 }
 
 async function connectFund() {
-  const { env, wallet, provider, payAsset } = await connectLease();
-  const network = await resolveNetwork(env, provider);
+  const { env, wallet, provider, payAsset, settings, network } = await connectLease();
   const investorWords = process.env.INVESTOR_MNEMONIC?.trim();
   let investor: MeshWallet = wallet;
   if (investorWords) {
@@ -335,7 +392,9 @@ async function connectFund() {
     });
     await investor.init();
   }
-  const fund = (w: MeshWallet) => new FundContract({ provider, network, wallet: w, payAsset });
+  const params = fundManagersFromEnv();
+  const fund = (w: MeshWallet) =>
+    new FundContract({ provider, network, wallet: w, payAsset, settings: settings.ref, ...params });
   return { env, wallet, investor, provider, payAsset, fund };
 }
 
@@ -363,11 +422,14 @@ async function fundStatus(seedText: string): Promise<void> {
     (sum, u) => sum + BigInt(u.output.amount.find((a) => a.unit === state.scripts.shareUnit)?.quantity ?? "0"),
     0n,
   );
-  const price = state.shares === 0n ? 1 : Number(state.assets) / Number(state.shares);
+  const value = state.assets + state.deployed;
+  const price = state.shares === 0n ? 1 : Number(value) / Number(state.shares);
   console.log(`Fund ${seedText} (${assetLabel(payAsset)})`);
-  console.log(`  assets: ${state.assets} (${state.foreign.length} rent UTxOs to harvest)`);
-  console.log(`  shares: ${state.shares}  value per share: ${price.toFixed(6)}`);
-  console.log(`  investor holds: ${held} shares = ${held === 0n ? 0n : payoutFor(held, state.assets, state.shares)} units`);
+  console.log(`  cash: ${state.assets} (in the state UTxO; value sent to the address outside it is stuck)`);
+  console.log(`  deployed: ${state.deployed} in ${state.positions.length} home(s), at cost`);
+  for (const [lease, principal] of state.positions) console.log(`    lease ${lease}: ${principal}`);
+  console.log(`  shares: ${state.shares}  value per share (cash + deployed): ${price.toFixed(6)}`);
+  console.log(`  investor holds: ${held} shares = ${held === 0n ? 0n : payoutFor(held, value, state.shares)} units`);
   console.log(`  address: ${state.scripts.address}`);
 }
 
@@ -379,6 +441,25 @@ async function fundAct(action: "deposit" | "withdraw", seedText: string, amountT
   await built.submit();
   await waitForTx(provider, built.txHash, await investor.getChangeAddress());
   console.log(`fund-${action} done.`);
+  console.log(txLink(env, built.txHash));
+}
+
+async function fundSettle(seedText: string, lease: string | undefined, proceedsText: string | undefined): Promise<void> {
+  if (lease === undefined || !/^[0-9a-f]{56}$/.test(lease)) {
+    throw new Error("usage: fund-settle <fund txhash#index> <lease script hash> <proceeds>");
+  }
+  const { env, wallet, provider, fund } = await connectFund();
+  const managers = await managerWallets(env, provider);
+  const built = await fund(wallet).settle(
+    parseSeed(seedText),
+    lease,
+    bigintArg("proceeds", proceedsText),
+    managers.map((m) => m.keyHash),
+  );
+  await built.sign({ signers: [wallet, ...managers.map((m) => m.wallet)] });
+  await built.submit();
+  await waitForTx(provider, built.txHash, await wallet.getChangeAddress());
+  console.log("fund-settle done: the position is closed and the proceeds are in the fund's cash.");
   console.log(txLink(env, built.txHash));
 }
 
@@ -440,12 +521,16 @@ async function main(): Promise<void> {
       if (args[0] === undefined) throw new Error(`usage: ${command} <txhash#index> <amount>`);
       await fundAct(command.slice("fund-".length) as "deposit" | "withdraw", args[0], args[1]);
       break;
+    case "fund-settle":
+      if (args[0] === undefined) throw new Error("usage: fund-settle <fund txhash#index> <lease script hash> <proceeds>");
+      await fundSettle(args[0], args[1], args[2]);
+      break;
     default:
       throw new Error(
         `Unknown command "${command}". ` +
           "Use: status | settings-init | pause | unpause | create | redeem | " +
           "lease-open | lease-pay | lease-complete | lease-exit | lease-default | lease-status | " +
-          "fund-open | fund-deposit | fund-withdraw | fund-status",
+          "fund-open | fund-deposit | fund-withdraw | fund-settle | fund-status",
       );
   }
 }

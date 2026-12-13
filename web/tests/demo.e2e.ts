@@ -6,13 +6,13 @@ describe("demo roles", { tags: ["demo"] }, () => {
     await app.open("/demo");
     await expect(screen.getByRole("radio", "Inquilino", { checked: true })).toBeVisible();
     await expect(screen.getByRole("heading", "Mi contrato", { level: 1 })).toBeVisible();
-    await expect(screen.getByRole("button", "Invertí desde poco")).toHaveCount(0);
+    await expect(screen.getByRole("button", "Portfolio")).toHaveCount(0);
   });
 
   test("reads the investor role from the URL", async ({ app, screen }) => {
     await app.open("/demo?rol=inversor");
     await expect(screen.getByRole("radio", "Inversor", { checked: true })).toBeVisible();
-    await expect(screen.getByRole("button", "Invertí desde poco")).toBeVisible();
+    await expect(screen.getByRole("button", "Portfolio")).toBeVisible();
   });
 
   test("falls back to the tenant role on an unknown value", async ({ app, screen }) => {
@@ -32,7 +32,7 @@ describe("demo roles", { tags: ["demo"] }, () => {
 describe("investor fund", { tags: ["demo", "fund"] }, () => {
   test("shows the live fund or says it is not configured", async ({ app, screen }) => {
     await app.open("/demo?rol=inversor");
-    await screen.getByRole("button", "Invertí desde poco").tap();
+    await screen.getByRole("button", "Portfolio").tap();
     await expect(screen.getByText(/Rendimiento de referencia|El fondo no está configurado/)).toBeVisible({
       timeout: 30_000,
     });
@@ -51,6 +51,8 @@ describe("pilot properties", { tags: ["demo"] }, () => {
     await screen.getByText("Datos y contrato").tap();
     // Live lease data needs the chain proxy key, absent in CI; the panel content itself must open.
     await expect(screen.getByText("2 ambientes, 45 m², balcón, terraza y cochera")).toBeVisible();
+    // The invest button lives inside the open pilot; it enables only while the lease takes financing.
+    await expect(screen.getByRole("button", "Invertir")).toBeVisible();
     await screen.getByRole("button", "Ver fotos completas").tap();
     await expect(screen.getByRole("dialog", "Fotos de Piloto 1")).toBeVisible();
   });
@@ -71,7 +73,8 @@ describe("journeys", { tags: ["demo", "journeys"] }, () => {
     await expect(screen.getByRole("region", "Inversor: invierte y retira")).toBeVisible();
     await expect(screen.getByRole("region", "Inquilino: de la cuota a la llave")).toBeVisible();
     await expect(screen.getByRole("region", "Inquilino: deja de pagar")).toBeVisible();
-    await expect(screen.getByText("Retira 10 cuotapartes")).toBeVisible();
+    await expect(screen.getByText("Retira 2 cuotapartes")).toBeVisible();
+    await expect(screen.getByText("Aire pausa el protocolo")).toBeVisible();
     await expect(screen.getByText("Entrega de llave y escritura")).toBeVisible();
     await expect(screen.getByText("Cierre por impago")).toBeVisible();
   });

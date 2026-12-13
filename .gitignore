@@ -29,6 +29,7 @@ Thumbs.db
 # lease validator, since every lease's escrow address derives from it.
 /on-chain/plutus.json
 /devnet/logs/
+/devnet/.yaci-devnet.log
 /devnet/yaci-cli.history
 /.midnight-expert/
 /skills-lock.json
