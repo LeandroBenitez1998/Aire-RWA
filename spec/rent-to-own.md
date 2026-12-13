@@ -104,7 +104,7 @@ Common: the spent input holds the `lease` NFT and an inline `LeaseDatum`.
 
 | Redeemer | Paused? | Must hold |
 |---|---|---|
-| `Pay` | must be `False` | the validity range has a finite lower bound `< due` (prepaying is allowed; after `due` only `Default`); `equity < equity_target`; mint is exactly `+e equity`; exactly one continuing output at this address (same full address) whose value is only lovelace + the `lease` NFT + the payment asset, with payment asset ≥ input's + `e` (and, for non-ADA leases, lovelace ≥ input's, so a payer cannot drain the min-ADA deposit), and inline datum equal to the input datum except `paid + 1`, `equity + e` and `due + period`; `rent` reaches the treasury (see below); outputs at the `resident` address carry ≥ (equity tokens in all inputs) + `e`, so tokens the resident already held cannot stand in for the new ones. |
+| `Pay` | must be `False` | the validity range has a finite lower bound `< due` (prepaying is allowed; there is no upper bound, so a late payment stays valid until the operator Defaults, see invariant 3); `equity < equity_target`; mint is exactly `+e equity`; exactly one continuing output at this address (same full address) whose value is only lovelace + the `lease` NFT + the payment asset, with payment asset ≥ input's + `e` (and, for non-ADA leases, lovelace ≥ input's, so a payer cannot drain the min-ADA deposit), and inline datum equal to the input datum except `paid + 1`, `equity + e` and `due + period`; `rent` reaches the treasury (see below); outputs at the `resident` address carry ≥ (equity tokens in all inputs) + `e`, so tokens the resident already held cannot stand in for the new ones. |
 | `Complete` | must be `False` | `equity ≥ equity_target`; `resident` and `operator` sign; mint is exactly `-1 lease` (equity tokens stay with the resident as a receipt); the escrow's payment asset reaches the treasury (see below). |
 | `Exit` | ignored | `resident` signs; mint is exactly `-1 lease` and `-equity equity`; an output at `resident` carries ≥ the escrow's payment asset, tagged with the lease out-ref. |
 | `Default` | ignored | the validity range has a finite lower bound `> due` (an installment was missed); `operator` signs; mint is exactly `-1 lease` (equity tokens stay with the resident as a receipt); an output at `resident` carries ≥ the escrow's payment asset, tagged with the lease out-ref. |
@@ -143,7 +143,7 @@ require that reference input; neither does `Default`.
 | Mint | `+e equity`, redeemer `Settle`. |
 | Inputs (fund treasury) | Also the fund state UTxO (any redeemer). |
 | Outputs | Continuing lease UTxO (+`e` payment asset, updated datum); key treasury: `rent` to treasury (datum = lease out-ref, padded to min-UTxO by the builder); fund treasury: the fund state grown by `rent`; `e equity` to resident. |
-| Validity | `invalid_before` now, which must be before `due`. |
+| Validity | `invalid_before` now, which must be before `due`: the off-chain builder refuses once `due` has passed. A late transaction built by hand with an earlier `invalid_before` is still accepted on chain (invariant 3). |
 
 ### Complete
 | | |
@@ -183,7 +183,12 @@ require that reference input; neither does `Default`.
 3. **Exact split.** Each `Pay` moves at least `e` of the payment asset into
    escrow and `rent` to the treasury (≥ `rent` to a key treasury, exactly
    `rent` into the fund state), and mints exactly `e` equity tokens. `paid`
-   grows by one. Pay is only valid before `due`.
+   grows by one. Pay needs a validity start before `due` but no validity
+   end, so after `due` a late payment is still accepted until the operator
+   Defaults: like the legal contract (the landlord *may* declare default),
+   the operator decides whether to close the lease or let the resident catch
+   up. `due` then moves forward from the missed date, not from the payment
+   date, and there is no late fee yet (see Out of scope).
 4. **Immutable terms.** `resident`, `operator`, `treasury`, `installment`,
    `equity_bps`, `equity_target`, `period` never change after `Open`; `due`
    only moves forward by `period` on each `Pay`.
@@ -221,10 +226,20 @@ require that reference input; neither does `Default`.
   withdraw instead of completing. Deliberate: savings are never trapped.
 - Small installments can leave the rent below min-UTxO; the off-chain builder
   pads it (the check is "at least `rent`").
+- After `due`, a late `Pay` and the operator's `Default` race for the same
+  lease UTxO: whichever lands first wins. The off-chain builder only offers
+  `Default` after `due`; a late payment needs a hand-built transaction.
 
 ## Out of scope
 
 - Rent indexation, default penalties, exit penalties.
+- **Late fee (next step).** Require a finite validity end on `Pay`. A
+  transaction is only valid up to its end, so an end `<= due` proves an
+  on-time payment and an end `> due` must add a surcharge (a `late_fee_bps`
+  term fixed at `Open`) to the rent paid into the treasury. The resident
+  cannot fake an earlier payment: a transaction whose end has passed is no
+  longer valid. Changes the lease script, so open leases stay on the old
+  rules.
 - Restricting equity-token transfers.
 
 ## Implementation

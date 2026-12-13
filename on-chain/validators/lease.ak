@@ -273,7 +273,8 @@ validator lease(
             }
           },
         )
-        // Finite lower bound strictly before `due`: after it, only Default.
+        // Finite lower bound strictly before `due`. No upper bound: a late Pay
+        // stays valid until the operator Defaults (spec invariant 3).
         expect  
             Interval {
               lower_bound: IntervalBound { bound_type: Finite(now), .. },

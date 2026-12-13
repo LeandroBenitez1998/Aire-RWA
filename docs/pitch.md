@@ -120,6 +120,16 @@ Aire no presta plata propia: origina el crédito, verifica a las partes y
 gestiona la cobranza. No es una financiera. Es la infraestructura que hace
 transferible un crédito que hoy existe solo entre dos personas.
 
+Siguiente en los contratos:
+
+- **Fees on-chain:** originación, administración sobre el capital invertido y
+  cobranza por cuota (sección 3b).
+- **Recargo por mora:** hoy el inquilino que se atrasa se puede poner al día
+  sin recargo hasta que Aire declare la mora. Con una cota de validez superior
+  en el pago, el contrato distingue un pago a tiempo de uno tardío y exige el
+  recargo, que va al fondo. El inquilino no puede simular que pagó antes.
+- **Escala:** órdenes + batcher para cientos de inversores.
+
 ## 5. Lo que todavía no sabemos (20 s)
 
 - No entrevistamos compradores: el lado demanda está sin validar.
