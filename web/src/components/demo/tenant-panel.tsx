@@ -49,21 +49,24 @@ export function TenantPanel({
   const [txHash, setTxHash] = useState<string | null>(null);
   const pendingPayRef = useRef<{ next: LeaseView; hash: string } | null>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
+  const connectedAddress = useConnectedAddress();
+  const activeTenant = connectedAddress && tenant?.address === connectedAddress ? tenant : null;
   // The wallet's balances, re-read after each operation, so Pay is checked before Lace signs.
   const [balances, setBalances] = useState<{ tusdm: bigint; ada: bigint } | null>(null);
+  const activeBalances = activeTenant ? balances : null;
   useEffect(() => {
-    if (!tenant) return;
-    walletBalances(tenant).then(setBalances, () => setBalances(null));
-  }, [tenant, view?.paid]);
+    if (!activeTenant) return;
+    walletBalances(activeTenant).then(setBalances, () => setBalances(null));
+  }, [activeTenant, view?.paid]);
   useEffect(() => {
-    if (!tenant) return;
+    if (!activeTenant) return;
     const button = actionsRef.current?.querySelector<HTMLButtonElement>("[data-glass-host]");
     return warmSweep(button ?? undefined, "center");
-  }, [tenant]);
-  const payCheck = balances && view ? checkPayment({ ...balances, installment: view.installment }) : null;
+  }, [activeTenant]);
+  const payCheck = activeBalances && view ? checkPayment({ ...activeBalances, installment: view.installment }) : null;
 
   async function pay() {
-    if (!tenant || !view) {
+    if (!activeTenant || !view) {
       throw new Error("Todavía no se puede pagar: falta conectar Lace o leer el contrato.");
     }
     if (payCheck?.ok === false) {
@@ -74,7 +77,7 @@ export function TenantPanel({
     pendingPayRef.current = null;
     try {
       const before = view.paid;
-      const hash = await payInstallment(tenant.lease, tenant.wallet);
+      const hash = await payInstallment(activeTenant.lease, activeTenant.wallet);
       setTxHash(hash);
       onTx(hash);
       // Wait for the chain to show a higher `paid` count without updating `view` yet:
@@ -109,7 +112,7 @@ export function TenantPanel({
   }
 
   async function exit() {
-    if (!tenant) return;
+    if (!activeTenant) return;
     // ponytail: native confirm; Exit burns the lease and cannot be undone.
     if (
       !window.confirm(
@@ -120,7 +123,7 @@ export function TenantPanel({
     setBusy("exit");
     setTxHash(null);
     try {
-      const hash = await exitLease(tenant.lease, tenant.wallet, tenant.address);
+      const hash = await exitLease(activeTenant.lease, activeTenant.wallet, activeTenant.address);
       setTxHash(hash);
       onTx(hash);
       // Wait for the chain to show the lease gone after an exit.
@@ -141,9 +144,8 @@ export function TenantPanel({
   }
 
   // A wallet connected elsewhere (the sidebar) connects here too; Lace already granted it.
-  const connectedAddress = useConnectedAddress();
   useEffect(() => {
-    if (connectedAddress && !tenant) void connect();
+    if (connectedAddress && !activeTenant) void connect();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- connect only when the address arrives
   }, [connectedAddress]);
 
@@ -209,7 +211,7 @@ export function TenantPanel({
       {view && <SplitBar rent={view.rent} share={view.share} pulse={pulse} />}
 
       <div ref={actionsRef} className="mt-6 flex flex-wrap items-center gap-3">
-        {!tenant ? (
+        {!activeTenant ? (
           <Button onClick={connect}>Conectar Lace</Button>
         ) : (
           <>
@@ -251,9 +253,9 @@ export function TenantPanel({
       {payCheck?.message && <p className="mt-3 text-sm text-red-700">{payCheck.message}</p>}
       {payCheck?.warning && <p className="mt-3 text-sm text-amber-700">{payCheck.warning}</p>}
 
-      {tenant && (
+      {activeTenant && (
         <p className="mt-4 font-mono text-xs text-muted-foreground">
-          {tenant.address.slice(0, 14)}…{tenant.address.slice(-8)}
+          {activeTenant.address.slice(0, 14)}…{activeTenant.address.slice(-8)}
         </p>
       )}
       {txHash && (

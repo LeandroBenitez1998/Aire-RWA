@@ -114,8 +114,10 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
 
   // A wallet connected elsewhere (the sidebar) connects here too; Lace already granted it.
   const connectedAddress = useConnectedAddress();
+  const activeInvestor = connectedAddress && investor?.address === connectedAddress ? investor : null;
+  const activeHeld = activeInvestor ? held : 0n;
   useEffect(() => {
-    if (connectedAddress && fund && !investor && busy === null) void connect();
+    if (connectedAddress && fund && !activeInvestor && busy === null) void connect();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- connect only on these changes
   }, [connectedAddress, fund]);
 
@@ -135,13 +137,13 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
   }
 
   async function withdrawAll() {
-    if (!investor || !fund || held <= 0n) return;
+    if (!activeInvestor || !fund || activeHeld <= 0n) return;
     setBusy("withdraw");
     setError(null);
     setTxHash(null);
     try {
-      const payout = holdingValue(held, fund.value, fund.shares);
-      const hash = await withdrawFromFund(investor, held);
+      const payout = holdingValue(activeHeld, fund.value, fund.shares);
+      const hash = await withdrawFromFund(activeInvestor, activeHeld);
       setTxHash(hash);
       onTx?.(hash);
       // Wait until the chain shows the burned shares.
@@ -177,12 +179,12 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
   }
 
   const price = sharePrice(fund.value, fund.shares);
-  const value = holdingValue(held, fund.value, fund.shares);
-  const part = fund.shares > 0n ? Number(held) / Number(fund.shares) : 0;
+  const value = holdingValue(activeHeld, fund.value, fund.shares);
+  const part = fund.shares > 0n ? Number(activeHeld) / Number(fund.shares) : 0;
   const rows = yieldSources(
     PILOTS.map((p) => ({ name: `${p.name} · ${p.zone}`, lease: leases[p.id] })),
     fund.address,
-    { held, total: fund.shares },
+    { held: activeHeld, total: fund.shares },
   );
   const rentNext = rows.reduce((sum, r) => sum + r.rentPerInstallment, 0n);
   const perRound = fundYield(rentNext, fund.value);
@@ -190,7 +192,7 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
 
   const position = (
     <Card label="Tu posición">
-      {!investor ? (
+      {!activeInvestor ? (
         <>
           <p className="text-white/70">Conectá Lace (preprod) para ver tus cuotapartes y retirarlas.</p>
           <button
@@ -209,14 +211,14 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
           <dl className="grid grid-cols-2 gap-3 text-xs">
             <div>
               <dt className="text-white/60">Cuotapartes</dt>
-              <dd className="text-sm">{shareCount(held)}</dd>
+              <dd className="text-sm">{shareCount(activeHeld)}</dd>
             </div>
             <div>
               <dt className="text-white/60">Del fondo</dt>
               <dd className="text-sm">{pct(part)}</dd>
             </div>
           </dl>
-          {held > 0n ? (
+          {activeHeld > 0n ? (
             <button
               type="button"
               className="mt-auto w-fit rounded-full border border-white/30 px-4 py-2 hover:bg-white/10 disabled:opacity-40"
@@ -271,7 +273,7 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
                   El alquiler de cada propiedad entra al fondo y sube el valor de tu cuotaparte.
                 </p>
                 <YieldChart rows={rows} />
-                {investor && cutNext > 0n && (
+                {activeInvestor && cutNext > 0n && (
                   <p className="mt-auto rounded-xl bg-white/10 px-3 py-2 text-xs">
                     Si cada propiedad activa paga una cuota más, a vos te suma {formatTusdm(cutNext)}.
                   </p>

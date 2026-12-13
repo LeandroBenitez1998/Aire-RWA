@@ -16,6 +16,7 @@ import {
   type LeaseView,
 } from "@/lib/lease-client";
 import type { Pilot } from "@/lib/pilots";
+import { useConnectedAddress } from "@/lib/wallet-session";
 import { GlassActionButton } from "@/components/liquid-glass/glass-action-button";
 import { toast } from "@/components/liquid-glass/glass-toast";
 
@@ -73,6 +74,9 @@ export function PilotInvest({
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState<Busy>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
+  const connectedAddress = useConnectedAddress();
+  const activeInvestor = connectedAddress && investor?.address === connectedAddress ? investor : null;
+  const activeBalances = activeInvestor ? balances : null;
 
   const loadBalances = useCallback(async (who: Investor, current: FundView | null | undefined) => {
     const { tusdm, ada } = await walletBalances(who);
@@ -96,12 +100,11 @@ export function PilotInvest({
     [loadBalances],
   );
 
-  // Opening the panel reads the fund, then checks that Lace is there and enabled.
+  // Opening the panel reads the fund; Lace only connects when a session is active or requested.
   useEffect(() => {
     readFund().then(
       (next) => {
         setFund(next);
-        void connect(next);
       },
       (err) => {
         setFund(null);
@@ -113,16 +116,28 @@ export function PilotInvest({
         });
       },
     );
-  }, [connect]);
+  }, []);
+
+  useEffect(() => {
+    if (!connectedAddress || !fund || activeInvestor || busy !== null) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void connect(fund);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- connect only when a session exists
+  }, [connectedAddress, fund]);
 
   // Runs a fund transaction, then waits until the chain shows the new share supply.
   // Errors propagate: the action button and the withdraw caller surface them (toast).
   async function run(kind: "deposit" | "withdraw", action: (who: Investor) => Promise<string>) {
-    if (!investor || !fund) throw new Error("Todavía no se puede operar: falta conectar la wallet o leer el fondo.");
+    if (!activeInvestor || !fund) throw new Error("Todavía no se puede operar: falta conectar la wallet o leer el fondo.");
     setBusy(kind);
     setTxHash(null);
     try {
-      const hash = await action(investor);
+      const hash = await action(activeInvestor);
       setTxHash(hash);
       onTx?.(hash);
       for (let i = 0; i < POLL_TRIES; i++) {
@@ -130,7 +145,7 @@ export function PilotInvest({
         const next = await readFund().catch(() => undefined);
         if (next && next.shares !== fund.shares) {
           setFund(next);
-          await loadBalances(investor, next);
+          await loadBalances(activeInvestor, next);
           const delta = next.shares > fund.shares ? next.shares - fund.shares : fund.shares - next.shares;
           toast.success(kind === "deposit" ? "Inversión confirmada" : "Retiro confirmado", {
             description:
@@ -153,12 +168,12 @@ export function PilotInvest({
   const minted = fund ? mintPreview(parsed, fund.value, fund.shares) : 0n;
   const check = checkInvestment({
     amount: parsed,
-    balance: balances?.tusdm ?? 0n,
-    ada: balances?.ada ?? 0n,
+    balance: activeBalances?.tusdm ?? 0n,
+    ada: activeBalances?.ada ?? 0n,
     shares: minted,
-    tenantOf: investor ? tenantOf(investor.address, tenants) : null,
+    tenantOf: activeInvestor ? tenantOf(activeInvestor.address, tenants) : null,
   });
-  const exitValue = balances && fund ? holdingValue(balances.shares, fund.value, fund.shares) : 0n;
+  const exitValue = activeBalances && fund ? holdingValue(activeBalances.shares, fund.value, fund.shares) : 0n;
   const progress = lease.target > 0n ? Number((lease.equity * 100n) / lease.target) : 0;
 
   return (
@@ -236,7 +251,7 @@ export function PilotInvest({
             </section>
 
             <section aria-label="Monto" className="rounded-2xl border border-white/15 bg-white/5 p-5 text-sm">
-              {!investor ? (
+              {!activeInvestor ? (
                 <div className="space-y-3">
                   <p className="text-white/70">
                     {busy === "connect"
@@ -268,8 +283,8 @@ export function PilotInvest({
                     <button
                       type="button"
                       className={secondary}
-                      disabled={busy !== null || !balances || balances.tusdm <= 0n}
-                      onClick={() => balances && setAmount(plainAmount(balances.tusdm))}
+                      disabled={busy !== null || !activeBalances || activeBalances.tusdm <= 0n}
+                      onClick={() => activeBalances && setAmount(plainAmount(activeBalances.tusdm))}
                     >
                       Máx
                     </button>
@@ -315,7 +330,7 @@ export function PilotInvest({
                   {sending ? " · esperando confirmación…" : " · también figura en Actividad."}
                 </p>
               )}
-              {investor && balances && balances.shares > 0n && (
+              {activeInvestor && activeBalances && activeBalances.shares > 0n && (
                 <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-white/15 pt-4">
                   <span className="text-xs text-white/60">Salís del fondo cuando quieras:</span>
                   <button
@@ -323,7 +338,7 @@ export function PilotInvest({
                     className={secondary}
                     disabled={busy !== null}
                     onClick={() =>
-                      void run("withdraw", (who) => withdrawFromFund(who, balances.shares)).catch((err: unknown) =>
+                      void run("withdraw", (who) => withdrawFromFund(who, activeBalances.shares)).catch((err: unknown) =>
                         toast.error("No se pudo retirar del fondo", { description: friendlyError(err), duration: 8000 }),
                       )
                     }
@@ -337,27 +352,27 @@ export function PilotInvest({
 
           <aside aria-label="Tu billetera" className="h-fit rounded-2xl border border-white/15 bg-white/5 p-5 text-sm">
             <p className="font-medium">Tu billetera</p>
-            {!investor || !balances ? (
+            {!activeInvestor || !activeBalances ? (
               <p className="mt-2 text-white/60">Sin conectar.</p>
             ) : (
               <dl className="mt-3 space-y-3">
                 <div>
                   <dt className="text-xs text-white/60">Lace</dt>
-                  <dd className="font-mono text-xs">{shortAddress(investor.address)}</dd>
+                  <dd className="font-mono text-xs">{shortAddress(activeInvestor.address)}</dd>
                 </div>
                 <div>
                   <dt className="text-xs text-white/60">tUSDM disponible</dt>
-                  <dd className="text-lg font-semibold">{formatTusdm(balances.tusdm)}</dd>
+                  <dd className="text-lg font-semibold">{formatTusdm(activeBalances.tusdm)}</dd>
                 </div>
                 <div>
                   <dt className="text-xs text-white/60">tADA (comisiones)</dt>
-                  <dd>{(Number(balances.ada) / 1_000_000).toLocaleString("es-AR", { maximumFractionDigits: 2 })}</dd>
+                  <dd>{(Number(activeBalances.ada) / 1_000_000).toLocaleString("es-AR", { maximumFractionDigits: 2 })}</dd>
                 </div>
                 <div>
                   <dt className="text-xs text-white/60">Tus cuotapartes</dt>
                   <dd>
-                    {shareCount(balances.shares)}
-                    {balances.shares > 0n && ` · valen ${formatTusdm(exitValue)}`}
+                    {shareCount(activeBalances.shares)}
+                    {activeBalances.shares > 0n && ` · valen ${formatTusdm(exitValue)}`}
                   </dd>
                 </div>
                 <p
@@ -366,14 +381,14 @@ export function PilotInvest({
                   }`}
                 >
                   {parsed === null
-                    ? balances.tusdm > 0n
+                    ? activeBalances.tusdm > 0n
                       ? "Elegí un monto para ver si te alcanza."
                       : "No tenés tUSDM en esta wallet."
                     : check.ok
-                      ? `Te alcanza: te quedarían ${formatTusdm(balances.tusdm - parsed)}.`
+                      ? `Te alcanza: te quedarían ${formatTusdm(activeBalances.tusdm - parsed)}.`
                       : "No te alcanza para ese monto."}
                 </p>
-                {balances.tusdm <= 0n && (
+                {activeBalances.tusdm <= 0n && (
                   <a className="block text-xs underline" href={FAUCET} target="_blank" rel="noreferrer">
                     Conseguir tUSDM de prueba
                   </a>
