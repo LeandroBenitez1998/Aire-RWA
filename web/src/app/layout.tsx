@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Aire · Alquiler con opción a compra",
-  description: "Tu alquiler, el primer ladrillo de tu casa.",
+  description: "Renta en dólares de casas que sus inquilinos compran. Fondo tokenizado sobre Cardano.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
