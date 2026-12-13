@@ -32,17 +32,33 @@ salida.
 
 Mostrar: la landing, sección "Lo que garantiza el contrato".
 
-## 3. Demo (60 s)
+## 3. Demo: el ciclo del dinero (3 min)
 
-1. Pagar una cuota desde la wallet del residente, en tUSDM sobre preprod.
-2. Ver el split: la renta va al fondo de inversores y la participación al escrow.
-3. Ver el fondo: la plata para comprar la casa salió solo con 2 de 3 firmas
-   de managers y solo al vendedor declarado (Deploy). El valor de la
-   cuotaparte no cae porque la casa cuenta al costo: (caja + invertido) /
-   cuotapartes.
-4. Ver la línea de tiempo on-chain y el panel del inversor.
+En https://aire-rwa.vercel.app/demo, con dos cuentas de Lace en preprod: la
+del inversor y la del inquilino del Piloto 1. Después de cambiar de cuenta en
+Lace, recargar la página.
 
-Mostrar: `/demo`.
+1. **El inversor ve en qué invierte.** Abrir el Piloto 1: cuota de 1 tUSDM,
+   0,75 de alquiler al fondo y 0,25 de ahorro del inquilino en su escrow.
+   Todo se lee del contrato; la dirección abre Cardanoscan.
+2. **Invierte.** Invertir 10 tUSDM al valor de la cuotaparte (hoy 1,0775):
+   recibe unas 9,28 cuotapartes. El precio lo calcula el contrato con el estado
+   del fondo. Portfolio muestra la posición.
+3. **La regla de negocio.** Con la cuenta del inquilino, Invertir queda
+   bloqueado: no puede invertir en el fondo que financia su propia casa.
+4. **El inquilino paga.** En "¿Sos inquilino? Entrá a tu contrato", pagar la
+   cuota. El contrato reparte solo: 0,75 al fondo, 0,25 a su ahorro. Puede
+   salir cuando quiera con su ahorro, aun con el protocolo en pausa.
+5. **El inversor gana.** Con la cuenta del inversor, Portfolio: la cuotaparte
+   subió a unos 1,10 porque el alquiler entró al fondo. Retirar: unos 10,24
+   tUSDM sobre 10 invertidos, salidos solo del alquiler.
+6. **Todo verificable.** Actividad lista la inversión y el alquiler cobrado
+   con su transacción. Recorridos muestra los otros finales en preprod: el
+   inquilino que llega a la meta y se queda con la casa, y el impago. La compra
+   de cada casa sale del fondo con 2 de 3 firmas de managers (Deploy).
+
+Si Lace falla en vivo: Recorridos tiene el mismo ciclo con transacciones
+reales. Las cifras de los pasos 2 y 5 cambian si otro inversor entra antes.
 
 ## 3b. Cómo gana plata Aire (30 s)
 
@@ -129,6 +145,16 @@ Siguiente en los contratos:
   en el pago, el contrato distingue un pago a tiempo de uno tardío y exige el
   recargo, que va al fondo. El inquilino no puede simular que pagó antes.
 - **Escala:** órdenes + batcher para cientos de inversores.
+- **KYC con credencial on-chain:** la verificación de identidad se hace fuera
+  de la cadena con un proveedor. Al aprobarla, Aire emite a la wallet un token
+  de credencial, sin datos personales. El fondo exige ese token para
+  depositar y el contrato del inquilino para abrirse: un pool con permisos,
+  como los RWA regulados. La regla "el inquilino no invierte en su casa", hoy
+  en la interfaz, pasa a validarse en el contrato.
+
+El estado económico (fondo, cuotapartes, cuotas, ahorro) vive en Cardano y no
+necesita base de datos. La base entra para identidad y documentos, que por
+diseño no van a la cadena.
 
 ## 5. Lo que todavía no sabemos (20 s)
 
