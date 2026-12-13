@@ -138,7 +138,7 @@ export function LiquidGlassHelixCarousel({
           <LiquidGlassHelixPlayer duration={duration} images={deck.images} label={deck.label} side={session.index % 2 === 0 ? "left" : "right"}
             presentation="browse" autoPlay={!loop && session.intent === "tour"} wheelNavigation closeAtEnd={!loop} onComplete={loop ? undefined : () => close(true)} />
           <button className="lghelix-deck-back" type="button" onClick={() => close(false)}>
-            <span aria-hidden="true">←</span> Back to decks
+            <span aria-hidden="true">←</span> Volver a las viviendas
           </button>
           {deck.details && <aside className="lghelix-deck-details">{deck.details}</aside>}
           {deck.overlay}
@@ -502,7 +502,7 @@ function HelixPlayer({
       <div className="lghelix-fallback" ref={fallback} aria-hidden="true">
         {images.map((img,i) => <figure key={i}><img src={img.src} alt="" draggable={false}/></figure>)}
       </div>
-      {count > 1 && <div className="lghelix-drag-area" aria-hidden="true" title="Drag to turn the helix"/>}
+      {count > 1 && <div className="lghelix-drag-area" aria-hidden="true" title="Arrastrá para girar las fotos"/>}
     </div>
     <h2 className="lghelix-label" id={name}>{label}</h2>
     <footer className="lghelix-footer">

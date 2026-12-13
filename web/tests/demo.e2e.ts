@@ -43,7 +43,7 @@ describe("pilot properties", { tags: ["demo"] }, () => {
     // Stepping past the last photo loops instead of closing the property.
     for (let i = 0; i < 5; i++) await screen.getByRole("button", "Next photo").tap();
     await expect(screen.getByRole("region", "Piloto 1 · Zona oeste, GBA")).toBeVisible();
-    await screen.getByText("Datos y contrato").tap();
+    // The data panel opens on arrival: no tap needed to see the property's numbers.
     // Live lease data needs the chain proxy key, absent in CI; the panel content itself must open.
     await expect(screen.getByText("2 ambientes, 45 m², balcón, terraza y cochera")).toBeVisible();
     // The invest button lives inside the open pilot; it enables only while the lease takes financing.

@@ -46,8 +46,8 @@ function PilotDetails({
 }) {
   const financing = financingStatus(lease, fundAddress());
   return (
-    // Collapsed by default so the panel never covers the photos; native <details> keeps it accessible.
-    <details className="group text-sm">
+    // Open on arrival so the investor sees the numbers first; native <details> still lets them fold it.
+    <details open className="group text-sm">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 select-none">
         <span>Datos y contrato</span>
         <span aria-hidden="true" className="transition-transform group-open:rotate-180">
@@ -103,18 +103,18 @@ function PilotDetails({
       )}
       <button
         type="button"
-        className="mt-4 w-full rounded-full border border-white/30 px-3 py-1.5 text-xs hover:bg-white/10"
-        onClick={onPhotos}
-      >
-        Ver fotos completas
-      </button>
-      <button
-        type="button"
-        className="mt-2 w-full rounded-full bg-white px-3 py-1.5 text-xs font-medium text-[#0b2547] hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40"
+        className="mt-4 w-full rounded-full bg-[#2f6aa8] px-3 py-2 text-sm font-semibold text-white shadow-[0_0_18px_rgba(127,179,230,0.45)] ring-2 ring-[#7fb3e6]/70 transition hover:bg-[#3a7cc2] hover:shadow-[0_0_24px_rgba(127,179,230,0.65)] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:ring-white/20"
         disabled={!financing.open}
         onClick={onInvest}
       >
         Invertir
+      </button>
+      <button
+        type="button"
+        className="mt-2 w-full rounded-full border border-white/30 px-3 py-1.5 text-xs hover:bg-white/10"
+        onClick={onPhotos}
+      >
+        Ver fotos completas
       </button>
       <p className="mt-2 text-xs text-white/60">{financing.open ? "Financiación abierta" : financing.reason}</p>
     </details>
