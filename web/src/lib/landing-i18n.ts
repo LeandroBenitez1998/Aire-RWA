@@ -33,6 +33,7 @@ export type LandingCopy = {
     howItWorks: string;
     whyExists: string;
     whyExistsMobile: string;
+    demoVideos: string;
     cta: string;
   };
   hero: {
@@ -137,6 +138,7 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
       howItWorks: "Cómo funciona",
       whyExists: "Por qué existe",
       whyExistsMobile: "Por qué existe Aire",
+      demoVideos: "Videos guía",
       cta: "Invertir en la demo",
     },
     hero: {
@@ -350,6 +352,7 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
             { label: "Cómo funciona", href: "/#como-funciona" },
             { label: "Garantías", href: "/#garantias" },
             { label: "Demo en preprod", href: "/demo" },
+            { label: "Videos guía", href: "/demo-videos" },
           ],
         },
         {
@@ -410,6 +413,7 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
       howItWorks: "How it works",
       whyExists: "Why it exists",
       whyExistsMobile: "Why Aire exists",
+      demoVideos: "Demo videos",
       cta: "Invest in the demo",
     },
     hero: {
@@ -623,6 +627,7 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
             { label: "How it works", href: "/#como-funciona" },
             { label: "Guarantees", href: "/#garantias" },
             { label: "Preprod demo", href: "/demo" },
+            { label: "Demo videos", href: "/demo-videos" },
           ],
         },
         {

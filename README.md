@@ -2,6 +2,11 @@
 
 **Live demo:** https://aire-rwa.vercel.app (Cardano preprod, payments in tUSDM)
 
+**Demo videos:** https://aire-rwa.vercel.app/demo-videos
+- [1. Invest in the Aire Fund](https://youtu.be/W862164wCPo) — Connect Lace on preprod, deposit tUSDM, and mint fund shares.
+- [2. Tenant pays an installment](https://youtu.be/p8WLZpOPbAY) — Split a monthly payment into rent for the fund and savings in escrow.
+- [3. Investor withdrawal](https://youtu.be/XDN4g1ErcAE) — Burn fund shares and withdraw tUSDM back to the investor wallet.
+
 ## What Aire is
 
 **Aire** stands for **Access Investment Real Estate**: a tokenized real estate
@@ -405,7 +410,7 @@ never put keys there.
 ```
 on-chain/    Aiken validators (lease.ak and fund.ak are the protocol; giftcard.ak is the scaffold example)
 off-chain/   MeshJS transactions, CLI and tests
-web/         Next.js app: landing, /demo, /validacion
+web/         Next.js app: landing, /demo, /inquilino, /demo-videos, /validacion
 devnet/      Yaci DevKit local chain
 spec/        Protocol specifications
 docs/        Preprod evidence and design notes

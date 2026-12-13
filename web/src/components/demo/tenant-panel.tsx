@@ -10,7 +10,6 @@ import { installmentsLeft, installmentsLeftText } from "@/lib/demo-model";
 import { SplitBar } from "@/components/demo/split-bar";
 import {
   connectTenant,
-  exitLease,
   payInstallment,
   readLease,
   walletBalances,
@@ -30,19 +29,14 @@ const SWEEP_GREEN = ["#009646", "#35ba00", "#8ceb5a", "#c4ff78"] as const;
 
 export function TenantPanel({
   view,
-  refresh,
   onTx,
   onPaid,
-  onExited,
   pulse,
 }: {
   view: LeaseState;
-  refresh: () => Promise<LeaseView | null | undefined>;
   onTx: (hash: string) => void;
   /** Called once the chain shows a payment from this panel. */
   onPaid: (next: LeaseView) => void;
-  /** Called once the chain shows the lease gone after this panel's exit. */
-  onExited: () => void;
   pulse: number;
 }) {
   const locale = useLocale();
@@ -132,44 +126,6 @@ export function TenantPanel({
     });
   }
 
-  async function exit() {
-    if (!activeTenant) return;
-    // ponytail: native confirm; Exit burns the lease and cannot be undone.
-    if (
-      !window.confirm(
-        en
-          ? "Are you sure you want to exit? This permanently closes your lease and returns your savings."
-          : "¿Seguro que querés salir? Esto cierra tu contrato para siempre y te devuelve tu ahorro.",
-      )
-    )
-      return;
-    setBusy("exit");
-    setTxHash(null);
-    try {
-      const hash = await exitLease(activeTenant.lease, activeTenant.wallet, activeTenant.address);
-      setTxHash(hash);
-      onTx(hash);
-      // Wait for the chain to show the lease gone after an exit.
-      // A failed read (undefined) keeps waiting.
-      for (let i = 0; i < POLL_TRIES; i++) {
-        await new Promise((r) => setTimeout(r, POLL_MS));
-        const next = await refresh();
-        if (next === null) {
-          onExited();
-          break;
-        }
-      }
-    } catch (err) {
-      const l = getLocale();
-      toast.error(l === "en" ? "Could not complete operation" : "No se pudo completar la operación", {
-        description: friendlyError(err, l),
-        duration: 8000,
-      });
-    } finally {
-      setBusy(null);
-    }
-  }
-
   // A wallet connected elsewhere (the sidebar) connects here too; Lace already granted it.
   useEffect(() => {
     if (connectedAddress && !activeTenant) void connect();
@@ -249,46 +205,31 @@ export function TenantPanel({
         {!activeTenant ? (
           <Button onClick={connect}>{en ? "Connect Lace" : "Conectar Lace"}</Button>
         ) : (
-          <>
-            <GlassActionButton
-              material="tinted"
-              className="bg-neutral-900 text-white transition-colors duration-300 data-[state=success]:bg-[#30d158] data-[state=success]:text-neutral-950 dark:bg-white dark:text-neutral-900 dark:data-[state=success]:bg-[#30d158] dark:data-[state=success]:text-neutral-950"
-              disabled={!view || busy === "exit" || payCheck?.ok === false}
-              pendingLabel={en ? "Paying…" : "Pagando…"}
-              successLabel={en ? "Installment paid" : "Cuota pagada"}
-              errorLabel={en ? "Payment failed · Retry" : "No se pagó · Reintentar"}
-              resetAfter={2400}
-              icon={<ArrowUp strokeWidth={2} />}
-              onAction={pay}
-              onActionError={(err) => {
-                const l = getLocale();
-                toast.error(l === "en" ? "Could not pay installment" : "No se pudo pagar la cuota", {
-                  description: friendlyError(err, l),
-                  duration: 8000,
-                });
-              }}
-              sweep={{
-                from: "center",
-                colors: SWEEP_GREEN,
-                change: commitPay,
-              }}
-            >
-              {en ? "Pay installment" : "Pagar cuota"}
-            </GlassActionButton>
-            <Button
-              variant="outline"
-              disabled={busy !== null}
-              onClick={() => void exit()}
-            >
-              {busy === "exit"
-                ? en
-                  ? "Exiting…"
-                  : "Saliendo…"
-                : en
-                  ? "Exit lease"
-                  : "Salir del contrato"}
-            </Button>
-          </>
+          <GlassActionButton
+            material="tinted"
+            className="bg-neutral-900 text-white transition-colors duration-300 data-[state=success]:bg-[#30d158] data-[state=success]:text-neutral-950 dark:bg-white dark:text-neutral-900 dark:data-[state=success]:bg-[#30d158] dark:data-[state=success]:text-neutral-950"
+            disabled={!view || payCheck?.ok === false}
+            pendingLabel={en ? "Paying…" : "Pagando…"}
+            successLabel={en ? "Installment paid" : "Cuota pagada"}
+            errorLabel={en ? "Payment failed · Retry" : "No se pagó · Reintentar"}
+            resetAfter={2400}
+            icon={<ArrowUp strokeWidth={2} />}
+            onAction={pay}
+            onActionError={(err) => {
+              const l = getLocale();
+              toast.error(l === "en" ? "Could not pay installment" : "No se pudo pagar la cuota", {
+                description: friendlyError(err, l),
+                duration: 8000,
+              });
+            }}
+            sweep={{
+              from: "center",
+              colors: SWEEP_GREEN,
+              change: commitPay,
+            }}
+          >
+            {en ? "Pay installment" : "Pagar cuota"}
+          </GlassActionButton>
         )}
       </div>
 

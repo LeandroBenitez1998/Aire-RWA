@@ -35,6 +35,7 @@ export function SiteHeader({
       items: [
         { href: "/#como-funciona", label: h.howItWorks },
         { href: "/validacion", label: h.whyExistsMobile },
+        { href: "/demo-videos", label: h.demoVideos },
       ],
     },
     {
@@ -100,6 +101,14 @@ export function SiteHeader({
                 className="px-3 py-1.5 font-medium text-white hover:bg-white/15 focus:bg-white/15"
               >
                 {h.whyExists}
+              </NavigationMenuLink>
+            </NavigationMenuItem>
+            <NavigationMenuItem>
+              <NavigationMenuLink
+                render={<Link href="/demo-videos" />}
+                className="px-3 py-1.5 font-medium text-white hover:bg-white/15 focus:bg-white/15"
+              >
+                {h.demoVideos}
               </NavigationMenuLink>
             </NavigationMenuItem>
           </NavigationMenuList>

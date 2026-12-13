@@ -124,8 +124,6 @@ export function DemoApp({ role }: { role: Role }) {
   }, []);
   // Bumped on each confirmed payment; replays the split and amount animations.
   const [pulse, setPulse] = useState(0);
-  // True once this page saw its own exit go through; otherwise an ended lease reads "closed".
-  const [exited, setExited] = useState(false);
   const [txs, setTxs] = useState<string[] | null>(null);
   const [timelineError, setTimelineError] = useState<unknown>(null);
 
@@ -140,20 +138,6 @@ export function DemoApp({ role }: { role: Role }) {
       setTimelineError(err);
     }
   }, []);
-
-  // undefined = the read failed (keep the last view; the error shows as a banner).
-  const refresh = useCallback(async (): Promise<LeaseView | null | undefined> => {
-    try {
-      const next = await readLease();
-      setView(next);
-      setLoadError(null);
-      void loadTimeline();
-      return next;
-    } catch (err) {
-      setLoadError(err);
-      return undefined;
-    }
-  }, [loadTimeline]);
 
   // Commits a confirmed tenant payment synchronously inside the button's sweep view transition.
   const handlePaid = useCallback(
@@ -178,7 +162,7 @@ export function DemoApp({ role }: { role: Role }) {
   }, []);
 
   const entries: TimelineEntry[] | null =
-    txs && timelineEntries(txs, view === null ? (exited ? "exit" : "closed") : null, locale);
+    txs && timelineEntries(txs, view === null ? "closed" : null, locale);
 
   const configured = leaseSeed() !== null;
   const { title, lead } = TITLES[locale][active];
@@ -240,10 +224,8 @@ export function DemoApp({ role }: { role: Role }) {
             <div hidden={active !== "contrato"} className="grid gap-6 lg:grid-cols-2">
               <TenantPanel
                 view={view}
-                refresh={refresh}
                 onTx={setLastTx}
                 onPaid={handlePaid}
-                onExited={() => setExited(true)}
                 pulse={pulse}
               />
               <EscrowPanel view={view} pulse={pulse} />

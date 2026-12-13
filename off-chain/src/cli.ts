@@ -537,5 +537,9 @@ async function main(): Promise<void> {
 
 main().catch((err) => {
   console.error(err instanceof Error ? err.message : err);
+  // The ledger's own reason (e.g. a failed script or a spent input) travels in `cause`.
+  for (let c = err instanceof Error ? err.cause : undefined; c !== undefined; c = c instanceof Error ? c.cause : undefined) {
+    console.error("cause:", c instanceof Error ? c.message : JSON.stringify(c));
+  }
   process.exit(1);
 });
