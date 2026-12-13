@@ -14,6 +14,7 @@ import {
   type SeedUtxo,
 } from "aire-off-chain";
 import deployment from "../../../off-chain/settings.json";
+import { PREPROD } from "./preprod";
 import { chainStatusMessage } from "./format";
 
 export type LeaseView = {
@@ -41,7 +42,7 @@ export type LeaseView = {
 
 export function leaseSeed(): SeedUtxo | null {
   try {
-    return parseSeed(process.env.NEXT_PUBLIC_LEASE_SEED ?? "");
+    return parseSeed(process.env.NEXT_PUBLIC_LEASE_SEED || PREPROD.leaseSeed);
   } catch {
     return null;
   }
@@ -184,7 +185,7 @@ export async function exitLease(lease: LeaseContract, wallet: BrowserWallet, add
 
 export function fundSeed(): SeedUtxo | null {
   try {
-    return parseSeed(process.env.NEXT_PUBLIC_FUND_SEED ?? "");
+    return parseSeed(process.env.NEXT_PUBLIC_FUND_SEED || PREPROD.fundSeed);
   } catch {
     return null;
   }
@@ -196,11 +197,11 @@ export function fundSeed(): SeedUtxo | null {
  * the seed they set the fund's address. Null when unset.
  */
 export function fundManagers(): { managers: string[]; threshold: number } | null {
-  const managers = (process.env.NEXT_PUBLIC_FUND_MANAGERS ?? "")
+  const managers = (process.env.NEXT_PUBLIC_FUND_MANAGERS || PREPROD.fundManagers)
     .split(",")
     .map((k) => k.trim())
     .filter((k) => k !== "");
-  const threshold = Number(process.env.NEXT_PUBLIC_FUND_THRESHOLD ?? "");
+  const threshold = Number(process.env.NEXT_PUBLIC_FUND_THRESHOLD || PREPROD.fundThreshold);
   return managers.length > 0 && Number.isInteger(threshold) ? { managers, threshold } : null;
 }
 
