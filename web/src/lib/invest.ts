@@ -1,6 +1,6 @@
 // Pure rules for the "Invertir" flow on the property cards. No chain access, so it is unit-tested.
 
-import { payoutFor, sharesFor } from "aire-off-chain";
+import { payoutFor, requireSigner, sharesFor } from "aire-off-chain";
 
 /** What `held` shares are worth today; 0 for a wallet that holds none (payoutFor throws on 0). */
 export function holdingValue(held: bigint, assets: bigint, shares: bigint): bigint {
@@ -55,8 +55,17 @@ export function checkInvestment(i: {
   balance: bigint;
   ada: bigint;
   shares: bigint;
+  /** Pilot whose tenant this wallet is (see tenantOf); a tenant does not invest in the fund. */
+  tenantOf?: string | null;
 }): InvestCheck {
   const warning = i.ada < LOW_ADA ? "Tenés poco tADA: las comisiones de red pueden no alcanzar." : null;
+  if (i.tenantOf) {
+    return {
+      ok: false,
+      message: `Esta wallet es la del inquilino de ${i.tenantOf}: no puede invertir en el fondo que financia su casa. Conectá la wallet de un inversor.`,
+      warning: null,
+    };
+  }
   if (i.balance <= 0n) {
     return { ok: false, message: "Esta wallet no tiene tUSDM para invertir.", warning };
   }
@@ -98,4 +107,17 @@ export function yieldSources(
     const yourCut = position.total > 0n ? (lease.rent * position.held) / position.total : 0n;
     return { name, status: "activo", rentCollected: lease.rentTotal, rentPerInstallment: lease.rent, yourCut };
   });
+}
+
+/** Name of the lease whose resident holds this wallet's payment key, or null. Same key test the contract signs with. */
+export function tenantOf(address: string, leases: { name: string; resident: string }[]): string | null {
+  for (const l of leases) {
+    try {
+      requireSigner(l.resident, [address], "resident");
+      return l.name;
+    } catch {
+      // not this lease's resident
+    }
+  }
+  return null;
 }

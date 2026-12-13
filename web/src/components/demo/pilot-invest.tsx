@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { checkInvestment, holdingValue, mintPreview } from "@/lib/invest";
+import { checkInvestment, holdingValue, mintPreview, tenantOf } from "@/lib/invest";
 import { formatTusdm, friendlyError, parseTusdm, scanUrl, shortAddress } from "@/lib/format";
 import { sharePrice } from "@/lib/demo-model";
 import {
@@ -56,11 +56,14 @@ const secondary = `${button} border border-white/30 hover:bg-white/10`;
 export function PilotInvest({
   pilot,
   lease,
+  tenants,
   onClose,
   onTx,
 }: {
   pilot: Pilot;
   lease: LeaseView;
+  /** Residents of the open leases; their wallets cannot invest. */
+  tenants: { name: string; resident: string }[];
   onClose: () => void;
   onTx?: (hash: string) => void;
 }) {
@@ -145,6 +148,7 @@ export function PilotInvest({
     balance: balances?.tusdm ?? 0n,
     ada: balances?.ada ?? 0n,
     shares: minted,
+    tenantOf: investor ? tenantOf(investor.address, tenants) : null,
   });
   const exitValue = balances && fund ? holdingValue(balances.shares, fund.value, fund.shares) : 0n;
   const progress = lease.target > 0n ? Number((lease.equity * 100n) / lease.target) : 0;
