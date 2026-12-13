@@ -9,6 +9,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import InkOrbitFeatures from "@/components/ui/ink-orbit-features";
 import { TokenizationComparison } from "@/components/tokenization-comparison";
+import { PilotPropertyCard } from "@/components/ui/card-14";
 import { LANDING_COPY } from "@/lib/landing-i18n";
 import { useLocale } from "@/lib/locale";
 import { REPO, code } from "@/lib/links";
@@ -74,18 +75,25 @@ export function LandingPage() {
       </section>
 
       <section id="problema" className="mx-auto max-w-6xl scroll-mt-24 px-6 py-24">
-        <p className="text-sm font-medium tracking-wide text-[#2f6aa8] uppercase">
-          {copy.problem.eyebrow}
-        </p>
-        <p className="mt-4 max-w-3xl text-2xl font-medium tracking-tight text-balance sm:text-3xl">
-          {copy.problem.body}
-        </p>
-        <Link
-          href="/validacion"
-          className="mt-6 inline-flex items-center gap-1 text-sm font-medium text-[#2f6aa8] hover:underline"
-        >
-          {copy.problem.link} <ArrowRight className="size-4" aria-hidden="true" />
-        </Link>
+        <div className="grid items-center gap-12 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="max-w-2xl">
+            <p className="text-sm font-medium tracking-wide text-[#2f6aa8] uppercase">
+              {copy.problem.eyebrow}
+            </p>
+            <p className="mt-4 text-2xl font-medium tracking-tight text-balance sm:text-3xl">
+              {copy.problem.body}
+            </p>
+            <Link
+              href="/validacion"
+              className="mt-6 inline-flex items-center gap-1 text-sm font-medium text-[#2f6aa8] hover:underline"
+            >
+              {copy.problem.link} <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          </div>
+          <div className="flex w-full justify-center lg:justify-end">
+            <PilotPropertyCard />
+          </div>
+        </div>
       </section>
 
       <section id="como-funciona" className="scroll-mt-24">
