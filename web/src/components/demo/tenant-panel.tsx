@@ -12,6 +12,7 @@ import {
   type LeaseView,
 } from "@/lib/lease-client";
 import type { LeaseState } from "@/app/demo/page";
+import { toast } from "@/components/liquid-glass/glass-toast";
 
 type Tenant = Awaited<ReturnType<typeof connectTenant>>;
 const POLL_MS = 10_000;
@@ -37,12 +38,10 @@ export function TenantPanel({
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   async function run(label: string, action: (t: Tenant) => Promise<string>) {
     if (!tenant) return;
     setBusy(label);
-    setError(null);
     setTxHash(null);
     try {
       const before = view?.paid;
@@ -64,18 +63,17 @@ export function TenantPanel({
         }
       }
     } catch (err) {
-      setError(friendlyError(err));
+      toast.error("No se pudo completar la operación", { description: friendlyError(err), duration: 8000 });
     } finally {
       setBusy(null);
     }
   }
 
   async function connect() {
-    setError(null);
     try {
       setTenant(await connectTenant());
     } catch (err) {
-      setError(friendlyError(err));
+      toast.error("No se pudo conectar con Lace", { description: friendlyError(err), duration: 8000 });
     }
   }
 
@@ -168,11 +166,6 @@ export function TenantPanel({
             Ver en Cardanoscan
           </a>
           {busy && " Esperando confirmación…"}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="mt-4 text-sm break-words text-red-700 [overflow-wrap:anywhere]">
-          {error}
         </p>
       )}
     </article>

@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Liquid Glass kit: copied verbatim from the registry (customise via props/classes only),
+    // so its upstream hook patterns are not linted here.
+    "src/components/liquid-glass/**",
   ]),
 ]);
 
