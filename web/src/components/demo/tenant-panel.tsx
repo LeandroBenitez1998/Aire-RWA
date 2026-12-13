@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatTusdm, friendlyError, scanUrl } from "@/lib/format";
 import { useConnectedAddress } from "@/lib/wallet-session";
@@ -10,16 +11,21 @@ import {
   connectTenant,
   exitLease,
   payInstallment,
+  readLease,
   walletBalances,
   type LeaseView,
 } from "@/lib/lease-client";
 import { checkPayment } from "@/lib/invest";
 import type { LeaseState } from "@/components/demo/demo-app";
+import { GlassActionButton } from "@/components/liquid-glass/glass-action-button";
+import { warmSweep } from "@/components/liquid-glass/glass-sweep";
 import { toast } from "@/components/liquid-glass/glass-toast";
 
 type Tenant = Awaited<ReturnType<typeof connectTenant>>;
 const POLL_MS = 10_000;
 const POLL_TRIES = 18; // ~3 minutes
+// The wave's four colours, from the back of it to its front: deep, vivid, light, pale.
+const SWEEP_GREEN = ["#009646", "#35ba00", "#8ceb5a", "#c4ff78"] as const;
 
 export function TenantPanel({
   view,
@@ -33,7 +39,7 @@ export function TenantPanel({
   refresh: () => Promise<LeaseView | null | undefined>;
   onTx: (hash: string) => void;
   /** Called once the chain shows a payment from this panel. */
-  onPaid: () => void;
+  onPaid: (next: LeaseView) => void;
   /** Called once the chain shows the lease gone after this panel's exit. */
   onExited: () => void;
   pulse: number;
@@ -41,38 +47,89 @@ export function TenantPanel({
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
+  const pendingPayRef = useRef<{ next: LeaseView; hash: string } | null>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
   // The wallet's balances, re-read after each operation, so Pay is checked before Lace signs.
   const [balances, setBalances] = useState<{ tusdm: bigint; ada: bigint } | null>(null);
   useEffect(() => {
     if (!tenant) return;
     walletBalances(tenant).then(setBalances, () => setBalances(null));
   }, [tenant, view?.paid]);
+  useEffect(() => {
+    if (!tenant) return;
+    const button = actionsRef.current?.querySelector<HTMLButtonElement>("[data-glass-host]");
+    return warmSweep(button ?? undefined, "center");
+  }, [tenant]);
   const payCheck = balances && view ? checkPayment({ ...balances, installment: view.installment }) : null;
 
-  async function run(label: string, action: (t: Tenant) => Promise<string>) {
-    if (!tenant) return;
-    setBusy(label);
+  async function pay() {
+    if (!tenant || !view) {
+      throw new Error("Todavía no se puede pagar: falta conectar Lace o leer el contrato.");
+    }
+    if (payCheck?.ok === false) {
+      throw new Error(payCheck.message ?? "No se puede pagar la cuota en estas condiciones.");
+    }
+    setBusy("pay");
     setTxHash(null);
+    pendingPayRef.current = null;
     try {
-      const before = view?.paid;
-      const hash = await action(tenant);
+      const before = view.paid;
+      const hash = await payInstallment(tenant.lease, tenant.wallet);
       setTxHash(hash);
       onTx(hash);
-      // Wait for the chain to show the new state: the lease gone after an exit,
-      // a higher `paid` after a payment. A failed read (undefined) keeps waiting.
+      // Wait for the chain to show a higher `paid` count without updating `view` yet:
+      // `commitPay` commits the new state inside the sweep's view transition.
+      for (let i = 0; i < POLL_TRIES; i++) {
+        await new Promise((r) => setTimeout(r, POLL_MS));
+        const next = await readLease().catch(() => undefined);
+        if (next != null && next.paid !== before) {
+          pendingPayRef.current = { next, hash };
+          return;
+        }
+      }
+      throw new Error("La transacción se envió, pero todavía no se confirmó en Cardano. Revisala en Cardanoscan.");
+    } catch (err) {
+      setBusy(null);
+      throw err;
+    }
+  }
+
+  function commitPay() {
+    setBusy(null);
+    const confirmed = pendingPayRef.current;
+    pendingPayRef.current = null;
+    if (!confirmed) return;
+    onPaid(confirmed.next);
+    queueMicrotask(() =>
+      toast.success("Cuota pagada", {
+        description: `${formatTusdm(confirmed.next.rent)} de alquiler al fondo y ${formatTusdm(confirmed.next.share)} a tu ahorro.`,
+        action: { label: "Ver en Cardanoscan", onAction: () => window.open(scanUrl("transaction", confirmed.hash), "_blank") },
+      }),
+    );
+  }
+
+  async function exit() {
+    if (!tenant) return;
+    // ponytail: native confirm; Exit burns the lease and cannot be undone.
+    if (
+      !window.confirm(
+        "¿Seguro que querés salir? Esto cierra tu contrato para siempre y te devuelve tu ahorro.",
+      )
+    )
+      return;
+    setBusy("exit");
+    setTxHash(null);
+    try {
+      const hash = await exitLease(tenant.lease, tenant.wallet, tenant.address);
+      setTxHash(hash);
+      onTx(hash);
+      // Wait for the chain to show the lease gone after an exit.
+      // A failed read (undefined) keeps waiting.
       for (let i = 0; i < POLL_TRIES; i++) {
         await new Promise((r) => setTimeout(r, POLL_MS));
         const next = await refresh();
-        if (label === "exit" && next === null) {
+        if (next === null) {
           onExited();
-          break;
-        }
-        if (label === "pay" && next != null && next.paid !== before) {
-          onPaid();
-          toast.success("Cuota pagada", {
-            description: `${formatTusdm(next.rent)} de alquiler al fondo y ${formatTusdm(next.share)} a tu ahorro.`,
-            action: { label: "Ver en Cardanoscan", onAction: () => window.open(scanUrl("transaction", hash), "_blank") },
-          });
           break;
         }
       }
@@ -151,21 +208,39 @@ export function TenantPanel({
 
       {view && <SplitBar rent={view.rent} share={view.share} pulse={pulse} />}
 
-      <div className="mt-6 flex flex-wrap gap-3">
+      <div ref={actionsRef} className="mt-6 flex flex-wrap items-center gap-3">
         {!tenant ? (
           <Button onClick={connect}>Conectar Lace</Button>
         ) : (
           <>
-            <Button
-              disabled={busy !== null || payCheck?.ok === false}
-              onClick={() => run("pay", (t) => payInstallment(t.lease, t.wallet))}
+            <GlassActionButton
+              material="tinted"
+              className="bg-neutral-900 text-white transition-colors duration-300 data-[state=success]:bg-[#30d158] data-[state=success]:text-neutral-950 dark:bg-white dark:text-neutral-900 dark:data-[state=success]:bg-[#30d158] dark:data-[state=success]:text-neutral-950"
+              disabled={!view || busy === "exit" || payCheck?.ok === false}
+              pendingLabel="Pagando…"
+              successLabel="Cuota pagada"
+              errorLabel="No se pagó · Reintentar"
+              resetAfter={2400}
+              icon={<ArrowUp strokeWidth={2} />}
+              onAction={pay}
+              onActionError={(err) =>
+                toast.error("No se pudo pagar la cuota", {
+                  description: friendlyError(err),
+                  duration: 8000,
+                })
+              }
+              sweep={{
+                from: "center",
+                colors: SWEEP_GREEN,
+                change: commitPay,
+              }}
             >
-              {busy === "pay" ? "Pagando…" : "Pagar cuota"}
-            </Button>
+              Pagar cuota
+            </GlassActionButton>
             <Button
               variant="outline"
               disabled={busy !== null}
-              onClick={() => run("exit", (t) => exitLease(t.lease, t.wallet, t.address))}
+              onClick={() => void exit()}
             >
               {busy === "exit" ? "Saliendo…" : "Salir del contrato"}
             </Button>
