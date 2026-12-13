@@ -1,36 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import MagnetLines from "@/components/ui/magnet-lines";
-import { REPO, code } from "@/lib/links";
+import { LANDING_COPY, type Locale } from "@/lib/landing-i18n";
 
-const FOOTER_LINKS = [
-  {
-    title: "Producto",
-    links: [
-      { label: "Cómo funciona", href: "/#como-funciona" },
-      { label: "Garantías", href: "/#garantias" },
-      { label: "Demo en preprod", href: "/demo" },
-    ],
-  },
-  {
-    title: "Código",
-    links: [
-      { label: "Repositorio", href: REPO },
-      { label: "Contrato (Aiken)", href: code("on-chain/validators/lease.ak") },
-      { label: "Especificación", href: code("spec/rent-to-own.md") },
-    ],
-  },
-  {
-    title: "Evidencia",
-    links: [
-      { label: "Pruebas en preprod", href: "/pruebas" },
-      { label: "Contracts Library", href: "https://github.com/input-output-hk/contracts-library" },
-      { label: "Aviso legal", href: "/#aviso-legal" },
-    ],
-  },
-];
-
-export function SiteFooter() {
+export function SiteFooter({ locale = "es" }: { locale?: Locale } = {}) {
+  const f = LANDING_COPY[locale].footer;
   return (
     <footer className="relative isolate overflow-hidden bg-[#0b2547] text-white">
       {/* .magnet-lines is position: relative + height: 100% in unlayered CSS, which
@@ -59,8 +33,8 @@ export function SiteFooter() {
             <Image src="/aire-mark.png" alt="" width={28} height={28} />
             Aire
           </Link>
-          <nav aria-label="Pie de página" className="grid grid-cols-2 gap-10 sm:grid-cols-3">
-            {FOOTER_LINKS.map(({ title, links }) => (
+          <nav aria-label={f.navAriaLabel} className="grid grid-cols-2 gap-10 sm:grid-cols-3">
+            {f.groups.map(({ title, links }) => (
               <div key={title}>
                 <p className="text-sm font-medium">{title}</p>
                 <ul className="mt-3 space-y-2 text-sm text-white/70">
@@ -77,7 +51,7 @@ export function SiteFooter() {
           </nav>
         </div>
         <div className="flex flex-wrap items-end justify-between gap-4 text-sm text-white/70">
-          <p>Alquiler con camino a la propiedad, sobre Cardano.</p>
+          <p>{f.tagline}</p>
           <p>© 2026 Aire</p>
         </div>
       </div>
