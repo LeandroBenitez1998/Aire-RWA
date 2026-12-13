@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import Image from "next/image";
 import { buttonVariants } from "@/components/ui/button";
@@ -11,18 +13,22 @@ import {
 } from "@/components/ui/navigation-menu";
 import { MobileNav } from "@/components/ui/navbar";
 import { LanguageSelectorDropdown } from "@/components/ui/language-selector-dropdown";
-import { LANDING_COPY, type Locale, type NavItem } from "@/lib/landing-i18n";
+import { LANDING_COPY, type NavItem } from "@/lib/landing-i18n";
+import { setLocale, useLocale, type Locale } from "@/lib/locale";
 import { cn } from "@/lib/utils";
 
 // Sits on top of the cloud hero, so it uses light text.
 export function SiteHeader({
-  locale = "es",
+  locale,
   onLocaleChange,
 }: {
   locale?: Locale;
   onLocaleChange?: (locale: Locale) => void;
 } = {}) {
-  const h = LANDING_COPY[locale].header;
+  const storeLocale = useLocale();
+  const activeLocale = locale ?? storeLocale;
+  const handleLocaleChange = onLocaleChange ?? setLocale;
+  const h = LANDING_COPY[activeLocale].header;
   const mobileNav = [
     {
       name: h.mobileMenuGroup,
@@ -100,14 +106,12 @@ export function SiteHeader({
         </NavigationMenu>
 
         <div className="flex flex-1 items-center justify-end gap-2">
-          {onLocaleChange && (
-            <LanguageSelectorDropdown
-              value={locale}
-              onChange={onLocaleChange}
-              variant="glass"
-              align="right"
-            />
-          )}
+          <LanguageSelectorDropdown
+            value={activeLocale}
+            onChange={handleLocaleChange}
+            variant="glass"
+            align="right"
+          />
           <Link
             href="/demo"
             className={cn(

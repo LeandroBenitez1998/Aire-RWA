@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
-import type { Locale } from "@/lib/landing-i18n";
+import type { Locale } from "@/lib/locale";
 import { cn } from "@/lib/utils";
 
 type LanguageOption = {

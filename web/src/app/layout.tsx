@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { GlassToaster } from "@/components/liquid-glass/glass-toast";
+import { AppToaster } from "@/components/app-toaster";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -26,11 +26,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         {children}
-        <GlassToaster
-          title="Notificaciones"
-          aria-label="Notificaciones"
-          labels={{ less: "Mostrar menos", clear: "Limpiar" }}
-        />
+        <AppToaster />
       </body>
     </html>
   );

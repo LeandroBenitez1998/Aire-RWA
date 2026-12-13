@@ -1,7 +1,8 @@
 import type { InkOrbitFeaturesProps } from "@/components/ui/ink-orbit-features";
+import type { Locale } from "@/lib/locale";
 import { REPO, code } from "@/lib/links";
 
-export type Locale = "es" | "en";
+export type { Locale };
 
 export type NavItem = { title: string; description: string; href: string };
 

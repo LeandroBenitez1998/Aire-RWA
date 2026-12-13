@@ -1,10 +1,15 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
 import MagnetLines from "@/components/ui/magnet-lines";
-import { LANDING_COPY, type Locale } from "@/lib/landing-i18n";
+import { LANDING_COPY } from "@/lib/landing-i18n";
+import { useLocale, type Locale } from "@/lib/locale";
 
-export function SiteFooter({ locale = "es" }: { locale?: Locale } = {}) {
-  const f = LANDING_COPY[locale].footer;
+export function SiteFooter({ locale }: { locale?: Locale } = {}) {
+  const storeLocale = useLocale();
+  const activeLocale = locale ?? storeLocale;
+  const f = LANDING_COPY[activeLocale].footer;
   return (
     <footer className="relative isolate overflow-hidden bg-[#0b2547] text-white">
       {/* .magnet-lines is position: relative + height: 100% in unlayered CSS, which
