@@ -5,17 +5,18 @@ import { Wallet } from "lucide-react";
 import { toast } from "@/components/liquid-glass/glass-toast";
 import { connectWallet } from "@/lib/lease-client";
 import { friendlyError, shortAddress } from "@/lib/format";
+import { useConnectedAddress } from "@/lib/wallet-session";
 
 // Always-visible wallet access in the sidebar. Lace remembers the grant, so the panels that
 // sign (invest, pay) connect without asking again.
 export function WalletChip() {
-  const [address, setAddress] = useState<string | null>(null);
+  const address = useConnectedAddress();
   const [busy, setBusy] = useState(false);
 
   async function connect() {
     setBusy(true);
     try {
-      setAddress(await connectWallet());
+      await connectWallet();
     } catch (err) {
       toast.error("No se pudo conectar con Lace", { description: friendlyError(err), duration: 8000 });
     } finally {
