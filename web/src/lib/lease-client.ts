@@ -1,5 +1,6 @@
 // Browser-only lease client: builds transactions with the off-chain library
 // and a CIP-30 wallet (Lace). Chain access goes through /api/chain.
+import { setConnectedAddress } from "@/lib/wallet-session";
 import {
   BlockfrostProvider,
   BrowserWallet,
@@ -22,6 +23,8 @@ export type LeaseView = {
   equity: bigint;
   target: bigint;
   installment: bigint;
+  /** POSIX ms by which the next installment is due. */
+  due: bigint;
   treasury: string;
   resident: string;
   /** Rent paid to the treasury so far: paid × (installment − equity share). */
@@ -85,11 +88,20 @@ async function enableLace(walletId?: string): Promise<BrowserWallet> {
   return BrowserWallet.enable(id);
 }
 
+/** Asks Lace for access and returns the address it pays from; the panels reuse this grant. */
+export async function connectWallet(): Promise<string> {
+  const address = await (await enableLace()).getChangeAddress();
+  setConnectedAddress(address);
+  return address;
+}
+
 export async function connectTenant(
   walletId?: string,
 ): Promise<{ wallet: BrowserWallet; lease: LeaseContract; address: string }> {
   const wallet = await enableLace(walletId);
-  return { wallet, lease: contract(wallet), address: await wallet.getChangeAddress() };
+  const address = await wallet.getChangeAddress();
+  setConnectedAddress(address);
+  return { wallet, lease: contract(wallet), address };
 }
 
 // Reading needs no signer; the wallet slot is never used by findLease or getScripts.
@@ -135,6 +147,7 @@ export async function readLease(lease?: LeaseContract, seed = leaseSeed()): Prom
     equity: d.equity,
     target: d.equityTarget,
     installment: d.installment,
+    due: d.due,
     treasury: d.treasury,
     resident: d.resident,
     rentTotal: d.paid * (d.installment - share),
@@ -252,7 +265,9 @@ export type Investor = { wallet: BrowserWallet; fund: FundContract; address: str
 
 export async function connectInvestor(walletId?: string): Promise<Investor> {
   const wallet = await enableLace(walletId);
-  return { wallet, fund: fundContract(wallet), address: await wallet.getChangeAddress() };
+  const address = await wallet.getChangeAddress();
+  setConnectedAddress(address);
+  return { wallet, fund: fundContract(wallet), address };
 }
 
 /** Fund shares held by the connected wallet. */

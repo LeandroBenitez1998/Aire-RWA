@@ -138,7 +138,7 @@ export function LiquidGlassHelixCarousel({
           <LiquidGlassHelixPlayer duration={duration} images={deck.images} label={deck.label} side={session.index % 2 === 0 ? "left" : "right"}
             presentation="browse" autoPlay={!loop && session.intent === "tour"} wheelNavigation closeAtEnd={!loop} onComplete={loop ? undefined : () => close(true)} />
           <button className="lghelix-deck-back" type="button" onClick={() => close(false)}>
-            <span aria-hidden="true">←</span> Back to decks
+            <span aria-hidden="true">←</span> Volver a las viviendas
           </button>
           {deck.details && <aside className="lghelix-deck-details">{deck.details}</aside>}
           {deck.overlay}
@@ -146,9 +146,9 @@ export function LiquidGlassHelixCarousel({
     <div ref={table} className="lghelix-deck-scroll" aria-hidden={deck ? true : undefined}>
         <div className="lghelix-deck-table">
           <header className="lghelix-deck-heading">
-            <h1 id={heading}>{title}</h1>
-            <p><span className="lghelix-deck-wheel-hint">Scroll over a deck to explore, or click to play.</span>
-              <span className="lghelix-deck-touch-hint">Swipe a deck to explore, or tap to play.</span></p>
+            <h2 id={heading}>{title}</h2>
+            <p><span className="lghelix-deck-wheel-hint">Deslizá sobre una vivienda para recorrerla, o hacé clic para abrirla.</span>
+              <span className="lghelix-deck-touch-hint">Deslizá una vivienda para recorrerla, o tocala para abrirla.</span></p>
           </header>
           <div className="lghelix-deck-choices" role="group" aria-labelledby={heading}>
             {decks.map((gallery, i) =>
@@ -502,7 +502,7 @@ function HelixPlayer({
       <div className="lghelix-fallback" ref={fallback} aria-hidden="true">
         {images.map((img,i) => <figure key={i}><img src={img.src} alt="" draggable={false}/></figure>)}
       </div>
-      {count > 1 && <div className="lghelix-drag-area" aria-hidden="true" title="Drag to turn the helix"/>}
+      {count > 1 && <div className="lghelix-drag-area" aria-hidden="true" title="Arrastrá para girar las fotos"/>}
     </div>
     <h2 className="lghelix-label" id={name}>{label}</h2>
     <footer className="lghelix-footer">
@@ -906,7 +906,7 @@ const deckStyles = `
   padding: clamp(19px, 4cqw, 64px);
 }
 .lghelix-deck-heading { position: sticky; top: clamp(13px, 2.6cqw, 38px); z-index: 1; pointer-events: none; }
-.lghelix-deck-heading h1 { margin: 0; font-size: clamp(23px, 2.7cqw, 46px); font-weight: 500; line-height: 1.05; letter-spacing: -.055em; }
+.lghelix-deck-heading h2 { margin: 0; font-size: clamp(23px, 2.7cqw, 46px); font-weight: 500; line-height: 1.05; letter-spacing: -.055em; }
 .lghelix-deck-heading p { margin: 8px 0 0; color: var(--lghelix-deck-soft); font-size: clamp(13px, 1.1cqw, 17px); }
 .lghelix-deck-touch-hint { display: none; }
 @media (pointer: coarse) {

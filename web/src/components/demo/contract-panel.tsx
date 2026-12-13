@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { formatTusdm } from "@/lib/format";
 import { splitPercent } from "@/lib/demo-model";
 import { CONTRACT_NOTICE, contractSections, type ContractTerms } from "@/lib/contract-template";
-import type { LeaseState } from "@/app/demo/page";
+import type { LeaseState } from "@/components/demo/demo-app";
 
 /** Terms read from the lease on chain; empty when it is not loaded, so the clauses show blanks. */
 function termsFrom(view: LeaseState): ContractTerms {

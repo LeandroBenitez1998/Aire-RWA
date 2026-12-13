@@ -283,6 +283,8 @@ export function PilotInvest({
                     successLabel="Invertido"
                     errorLabel="No se invirtió · Reintentar"
                     resetAfter={2400}
+                    // A confirmed investment is the moment of the demo: a wave crosses the page.
+                    sweep={{ from: "center" }}
                     onAction={() => {
                       if (!parsed || !check.ok) throw new Error("Revisá el monto: no se puede invertir en estas condiciones.");
                       return run("deposit", (who) => depositToFund(who, parsed));

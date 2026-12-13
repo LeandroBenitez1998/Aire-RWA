@@ -57,11 +57,6 @@ export function fundTimelineEntries(txHashes: string[], rent: Set<string>, mine:
 
 export type Role = "inquilino" | "inversor";
 
-/** Role from the `rol` query param; anything unknown shows the tenant. */
-export function parseRole(raw: string | null): Role {
-  return raw === "inversor" ? "inversor" : "inquilino";
-}
-
 /** Yield one rent payment adds to the fund. Installments are monthly, so annual is ×12 (no compounding). */
 export function fundYield(rent: bigint, assets: bigint): { perInstallment: number; annual: number } | null {
   if (assets <= 0n) return null;

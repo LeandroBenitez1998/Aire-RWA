@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatTusdm, friendlyError, scanUrl } from "@/lib/format";
+import { useConnectedAddress } from "@/lib/wallet-session";
 import { installmentsLeft, installmentsLeftText } from "@/lib/demo-model";
 import { SplitBar } from "@/components/demo/split-bar";
 import {
@@ -11,7 +12,7 @@ import {
   payInstallment,
   type LeaseView,
 } from "@/lib/lease-client";
-import type { LeaseState } from "@/app/demo/page";
+import type { LeaseState } from "@/components/demo/demo-app";
 import { toast } from "@/components/liquid-glass/glass-toast";
 
 type Tenant = Awaited<ReturnType<typeof connectTenant>>;
@@ -68,6 +69,13 @@ export function TenantPanel({
       setBusy(null);
     }
   }
+
+  // A wallet connected elsewhere (the sidebar) connects here too; Lace already granted it.
+  const connectedAddress = useConnectedAddress();
+  useEffect(() => {
+    if (connectedAddress && !tenant) void connect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- connect only when the address arrives
+  }, [connectedAddress]);
 
   async function connect() {
     try {

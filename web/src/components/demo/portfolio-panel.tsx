@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useConnectedAddress } from "@/lib/wallet-session";
 import MagicBento from "@/components/ui/magic-bento";
 import { fundYield, sharePrice } from "@/lib/demo-model";
 import { formatTusdm, friendlyError, scanUrl, shortAddress } from "@/lib/format";
@@ -109,6 +110,13 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
   const loadHeld = useCallback(async (who: Investor, current: FundView) => {
     setHeld(await sharesHeld(who, current.shareUnit));
   }, []);
+
+  // A wallet connected elsewhere (the sidebar) connects here too; Lace already granted it.
+  const connectedAddress = useConnectedAddress();
+  useEffect(() => {
+    if (connectedAddress && fund && !investor && busy === null) void connect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- connect only on these changes
+  }, [connectedAddress, fund]);
 
   async function connect() {
     if (!fund) return;

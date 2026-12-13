@@ -76,6 +76,7 @@ export function Timeline({
                       <Button
                         variant="ghost"
                         size="icon"
+                        nativeButton={false}
                         render={
                           <a
                             href={scanUrl("transaction", e.txHash)}
