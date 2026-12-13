@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import { useConnectedAddress } from "@/lib/wallet-session";
 import MagicBento from "@/components/ui/magic-bento";
 import { fundYield, sharePrice } from "@/lib/demo-model";
-import { formatTusdm, friendlyError, scanUrl, shortAddress } from "@/lib/format";
+import { formatTusdm, friendlyError, scanUrl } from "@/lib/format";
 import { holdingValue, yieldSources, type YieldRow } from "@/lib/invest";
 import {
   connectInvestor,
@@ -197,7 +197,8 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
       ) : (
         <>
           <p className="text-3xl font-semibold tabular-nums">{formatTusdm(value)}</p>
-          <dl className="grid grid-cols-3 gap-3 text-xs">
+          {/* The wallet address lives in the sidebar; here only what the position is worth. */}
+          <dl className="grid grid-cols-2 gap-3 text-xs">
             <div>
               <dt className="text-white/60">Cuotapartes</dt>
               <dd className="text-sm">{shareCount(held)}</dd>
@@ -205,10 +206,6 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
             <div>
               <dt className="text-white/60">Del fondo</dt>
               <dd className="text-sm">{pct(part)}</dd>
-            </div>
-            <div>
-              <dt className="text-white/60">Wallet</dt>
-              <dd className="font-mono text-sm">{shortAddress(investor.address)}</dd>
             </div>
           </dl>
           {held > 0n ? (
@@ -317,13 +314,13 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
                     <dd className="tabular-nums">{shareCount(fund.shares)}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-white/60">Contrato · token</dt>
-                    <dd className="flex gap-3 font-mono">
-                      <a className="underline" href={scanUrl("address", fund.address)} target="_blank" rel="noreferrer">
-                        {shortAddress(fund.address)}
+                    <dt className="text-white/60">En Cardano</dt>
+                    <dd className="flex gap-3">
+                      <a className="underline" href={scanUrl("address", fund.address)} target="_blank" rel="noreferrer" title={fund.address}>
+                        Contrato ↗
                       </a>
                       <a className="underline" href={scanUrl("token", fund.shareUnit)} target="_blank" rel="noreferrer">
-                        share
+                        Cuotaparte ↗
                       </a>
                     </dd>
                   </div>

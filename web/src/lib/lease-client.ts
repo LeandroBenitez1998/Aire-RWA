@@ -162,8 +162,8 @@ export async function readLease(lease?: LeaseContract, seed = leaseSeed()): Prom
 
 /** Hashes of every transaction that touched the escrow address, oldest first. */
 // ponytail: first Blockfrost page only (100 txs); a demo lease never gets close.
-export async function readTimelineTxs(escrowAddress: string): Promise<string[]> {
-  const res = await fetch(`/api/chain/addresses/${escrowAddress}/transactions?order=asc`, {
+export async function readTimelineTxs(escrowAddress: string, order: "asc" | "desc" = "asc"): Promise<string[]> {
+  const res = await fetch(`/api/chain/addresses/${escrowAddress}/transactions?order=${order}`, {
     cache: "no-store",
   });
   const body = await res.text();
