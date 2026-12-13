@@ -1,9 +1,10 @@
 use aiken/collection/dict
 use aiken/collection/list
+use aiken/collection/pairs
 use aiken/crypto.{VerificationKeyHash}
 use aiken/interval.{Finite, Interval, IntervalBound}
 use aiken/primitive/bytearray
-use aire.{LeaseDatum, equity_share, fund_name}
+use aire.{FundDatum, LeaseDatum, equity_share, fund_name, lease_name}
 use cardano/address.{Address, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId, add, from_asset, from_lovelace}
 use cardano/transaction.{
@@ -30,8 +31,6 @@ pub type SpendAction {
   Exit
   Default
 }
-
-const lease_name = "lease"
 
 const equity_name = "equity"
 
@@ -60,6 +59,7 @@ fn valid_terms(d: LeaseDatum) -> Bool {
     equity_share(d) > 0,
     d.period > 0,
     d.due > 0,
+    d.principal >= 0,
   }
 }
 
@@ -100,6 +100,50 @@ fn minted(tx: Transaction, policy_id: PolicyId) -> Pairs<AssetName, Int> {
   tx.mint |> assets.tokens(policy_id) |> dict.to_pairs()
 }
 
+/// A lease that claims `principal > 0` is financed by its treasury fund in the
+/// same transaction: the fund state hands out exactly `principal`, records it
+/// as this lease's position, and the seller (a key address) receives at least
+/// that much. The fund enforces the same from its side (spec/fund.md, Deploy).
+fn financed(
+  tx: Transaction,
+  d: LeaseDatum,
+  policy_id: PolicyId,
+  paid_in: fn(Output) -> Int,
+) -> Bool {
+  if d.principal == 0 {
+    True
+  } else {
+    when d.treasury.payment_credential is {
+      VerificationKey(_) -> False
+      Script(fund) -> {
+        let is_state = fn(o: Output) {
+          o.address == d.treasury && assets.quantity_of(
+            o.value,
+            fund,
+            fund_name,
+          ) == 1
+        }
+        expect [state_in] = list.filter(tx.inputs, fn(i) { is_state(i.output) })
+        expect [state_out] = list.filter(tx.outputs, is_state)
+        expect InlineDatum(raw) = state_out.datum
+        expect next: FundDatum = raw
+        and {
+          paid_in(state_in.output) - paid_in(state_out) == d.principal,
+          pairs.get_first(next.positions, policy_id) == Some(d.principal),
+          when d.seller.payment_credential is {
+            VerificationKey(_) -> True
+            Script(_) -> False
+          },
+          list.any(
+            tx.outputs,
+            fn(o) { o.address == d.seller && paid_in(o) >= d.principal },
+          ),
+        }
+      }
+    }
+  }
+}
+
 validator lease(
   seed: OutputReference,
   pay_policy: PolicyId,
@@ -131,6 +175,12 @@ validator lease(
           valid_terms(d),
           signed(tx, resident_key(d)),
           signed(tx, d.operator),
+          financed(
+            tx,
+            d,
+            policy_id,
+            fn(o) { assets.quantity_of(o.value, pay_policy, pay_name) },
+          ),
         }
       }
       // Amounts are enforced by the spend handler of the lease input.
@@ -341,6 +391,8 @@ fn terms(paid: Int, equity: Int) -> LeaseDatum {
     equity,
     period: 1_000,
     due: 10_000,
+    seller: treasury,
+    principal: 0,
   }
 }
 
@@ -1227,5 +1279,90 @@ test complete_fails_without_consuming_fund_state() fail {
     fund_terms(2, 500_000),
     Complete,
     Transaction { ..tx, inputs: [lease_in] },
+  )
+}
+
+// Open financed by the fund (Deploy, spec/fund.md): 6 leaves the fund state
+// and reaches the seller in the same transaction.
+fn financed_open(state_after: Int, to_seller: Int) -> Transaction {
+  financed_open_with(state_after, to_seller, [Pair(policy, 6_000_000)])
+}
+
+fn financed_open_with(
+  state_after: Int,
+  to_seller: Int,
+  positions: Pairs<ByteArray, Int>,
+) -> Transaction {
+  let d = LeaseDatum {
+    ..terms(0, 0),
+    treasury: fund_addr,
+    principal: 6_000_000,
+  }
+  let tx = open_tx(d)
+  Transaction {
+    ..tx,
+    inputs: [
+      Input { output_reference: fund_ref, output: fund_state(ada, 10_000_000) },
+      ..tx.inputs
+    ],
+    outputs: [
+      {
+        let raw: Data = FundDatum { shares: 10_000_000, positions }
+        Output { ..fund_state(ada, state_after), datum: InlineDatum(raw) }
+      },
+      key_output(d.seller, from_lovelace(to_seller)),
+      ..tx.outputs
+    ],
+  }
+}
+
+test open_financed_by_the_fund_succeeds() {
+  run_mint(ada, Open, financed_open(4_000_000, 6_000_000))
+}
+
+test open_financed_fails_when_the_fund_pays_less() fail {
+  run_mint(ada, Open, financed_open(4_000_001, 6_000_000))
+}
+
+test open_financed_fails_when_the_seller_gets_less() fail {
+  run_mint(ada, Open, financed_open(4_000_000, 5_999_999))
+}
+
+test open_with_principal_fails_without_the_fund() fail {
+  run_mint(
+    ada,
+    Open,
+    open_tx(LeaseDatum { ..terms(0, 0), principal: 6_000_000 }),
+  )
+}
+
+test open_fails_with_negative_principal() fail {
+  run_mint(ada, Open, open_tx(LeaseDatum { ..terms(0, 0), principal: -1 }))
+}
+
+// A withdraw that happens to hand out `principal` is not a Deploy: the fund
+// records no position for this lease (verifier advisory A4).
+test open_financed_fails_without_its_position_in_the_fund() fail {
+  run_mint(ada, Open, financed_open_with(4_000_000, 6_000_000, []))
+}
+
+// A script seller could be the fund state itself (verifier advisory A2).
+test open_financed_fails_with_a_script_seller() fail {
+  let tx = financed_open(4_000_000, 6_000_000)
+  expect [state, _, opened] = tx.outputs
+  expect InlineDatum(raw) = opened.datum
+  expect d: LeaseDatum = raw
+  let moved: Data = LeaseDatum { ..d, seller: fund_addr }
+  run_mint(
+    ada,
+    Open,
+    Transaction {
+      ..tx,
+      outputs: [
+        state,
+        key_output(fund_addr, from_lovelace(6_000_000)),
+        Output { ..opened, datum: InlineDatum(moved) },
+      ],
+    },
   )
 }

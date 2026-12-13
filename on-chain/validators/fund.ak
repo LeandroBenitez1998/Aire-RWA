@@ -1,7 +1,9 @@
 use aiken/collection/dict
 use aiken/collection/list
-use aire.{LeaseDatum, equity_share, fund_name}
-use cardano/address.{Address, Script}
+use aiken/collection/pairs
+use aiken/crypto.{VerificationKeyHash}
+use aire.{FundDatum, LeaseDatum, equity_share, fund_name, lease_name}
+use cardano/address.{Address, Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId, add, from_asset, from_lovelace}
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, placeholder,
@@ -16,8 +18,13 @@ use protocol_settings
 // is the policy of the `fund` thread NFT and the `share` token, and the
 // fund's script address.
 
-pub type FundDatum {
-  shares: Int,
+pub type FundSpend {
+  /// Deposit, withdraw, or rent/escrow from leases.
+  Flow
+  /// Pay a lease's seller from cash; managers sign.
+  Deploy
+  /// A home of a closed lease was sold: proceeds in, position out; managers sign.
+  Settle { lease: ByteArray }
 }
 
 pub type FundMint {
@@ -70,44 +77,50 @@ fn state_datum(output: Output) -> FundDatum {
   d
 }
 
-/// Share pricing for a deposit (`m > 0`) or withdraw (`m < 0`) against the
-/// payment asset held by the state UTxO before (`a_in`) and after (`a_out`)
-/// the transaction. Only the state is spendable, so no other UTxO can stand
+/// Share pricing for a deposit (`m > 0`) or withdraw (`m < 0`) that moves the
+/// state's cash by `delta`, against the fund value `nav` before it (cash plus
+/// deployed capital). Only the state is spendable, so no other UTxO can stand
 /// in for it; rounding favors the fund (spec/fund.md).
-fn fair(shares: Int, m: Int, a_in: Int, a_out: Int) -> Bool {
+fn fair(shares: Int, m: Int, nav: Int, delta: Int) -> Bool {
   if m > 0 {
-    let deposit = a_out - a_in
     if shares == 0 {
-      m >= min_first_deposit && m <= deposit
+      m >= min_first_deposit && m <= delta
     } else {
-      a_in > 0 && m * a_in <= deposit * shares
+      nav > 0 && m * nav <= delta * shares
     }
   } else {
-    ( a_in - a_out ) * shares <= -m * a_in
+    -delta * shares <= -m * nav
   }
+}
+
+fn deployed(positions: Pairs<ByteArray, Int>) -> Int {
+  pairs.foldl(positions, 0, fn(_lease, principal, acc) { acc + principal })
 }
 
 /// Payment asset that leases spent in this transaction deliver to the fund at
 /// `fund_address`: rent on a Pay (equity below target), the whole escrow on a
-/// Complete (target reached). The lease validator enforces the same amount
+/// Complete (target reached), and the positions left once each completed
+/// lease's position is closed. The lease validator enforces the same amount
 /// from its side; an input that only looks like a lease can only add value.
-fn delivered_by_leases(
+fn from_leases(
   tx: Transaction,
   fund_address: Address,
   paid_in: fn(Output) -> Int,
-) -> Int {
+  positions: Pairs<ByteArray, Int>,
+) -> (Int, Pairs<ByteArray, Int>) {
   list.foldl(
     tx.inputs,
-    0,
+    (0, positions),
     fn(i, acc) {
-      when i.output.datum is {
-        InlineDatum(raw) ->
+      let (sum, left) = acc
+      when (i.output.address.payment_credential, i.output.datum) is {
+        (Script(hash), InlineDatum(raw)) ->
           if raw is lease: LeaseDatum {
             if lease.treasury == fund_address {
               if lease.equity < lease.equity_target {
-                acc + lease.installment - equity_share(lease)
+                (sum + lease.installment - equity_share(lease), left)
               } else {
-                acc + paid_in(i.output)
+                (sum + paid_in(i.output), pairs.delete_first(left, hash))
               }
             } else {
               acc
@@ -121,12 +134,44 @@ fn delivered_by_leases(
   )
 }
 
+/// Leases opened in this transaction with this fund as treasury: an output at
+/// a script holding its own `lease` NFT, minted here, and a LeaseDatum.
+fn opened_leases(
+  tx: Transaction,
+  fund_address: Address,
+) -> List<(ByteArray, LeaseDatum)> {
+  list.filter_map(
+    tx.outputs,
+    fn(o) {
+      when (o.address.payment_credential, o.datum) is {
+        (Script(hash), InlineDatum(raw)) ->
+          if raw is lease: LeaseDatum {
+            if and {
+              lease.treasury == fund_address,
+              assets.quantity_of(tx.mint, hash, lease_name) == 1,
+              assets.quantity_of(o.value, hash, lease_name) == 1,
+            } {
+              Some((hash, lease))
+            } else {
+              None
+            }
+          } else {
+            None
+          }
+        _ -> None
+      }
+    },
+  )
+}
+
 validator fund(
   seed: OutputReference,
   pay_policy: PolicyId,
   pay_name: AssetName,
   settings_policy: PolicyId,
   settings_token_name: AssetName,
+  managers: List<VerificationKeyHash>,
+  threshold: Int,
 ) {
   mint(rdmr: FundMint, policy_id: PolicyId, tx: Transaction) {
     when rdmr is {
@@ -139,7 +184,7 @@ validator fund(
           list.any(tx.inputs, fn(i) { i.output_reference == seed }),
           minted(tx, policy_id) == [Pair(fund_name, 1)],
           clean_value(out, policy_id, pay_policy, pay_name),
-          state_datum(out).shares == 0,
+          state_datum(out) == FundDatum { shares: 0, positions: [] },
         }
       }
       // The amount is enforced by the spend handler of the state input.
@@ -149,7 +194,7 @@ validator fund(
 
   spend(
     datum: Option<Data>,
-    _rdmr: Data,
+    rdmr: FundSpend,
     own_ref: OutputReference,
     tx: Transaction,
   ) {
@@ -176,15 +221,73 @@ validator fund(
     expect [out] = list.filter(tx.outputs, fn(o) { holds_nft(o, policy_id) })
     let a_in = paid_in(own.output)
     let a_out = paid_in(out)
-    let moves = if m == 0 {
-      // Rent or escrow from a lease: shares stay put, no Settings needed.
-      let delivered = delivered_by_leases(tx, own.output.address, paid_in)
-      delivered > 0 && a_out == a_in + delivered
-    } else {
-      and {
-        !protocol_settings.read(tx, settings_policy, settings_token_name).pause_protocol,
-        fair(d.shares, m, a_in, a_out),
+    let next = state_datum(out)
+    let unpaused = fn() {
+      !protocol_settings.read(tx, settings_policy, settings_token_name).pause_protocol
+    }
+    // `threshold` distinct managers sign; a zero threshold never passes.
+    let approved = fn() {
+      threshold > 0 && list.count(
+        list.unique(managers),
+        fn(k) { list.has(tx.extra_signatories, k) },
+      ) >= threshold
+    }
+    let moves = when rdmr is {
+      Flow ->
+        if m == 0 {
+          // Rent or escrow from leases: shares stay put, no Settings needed.
+          let (delivered, left) = from_leases(
+            tx,
+            own.output.address,
+            paid_in,
+            d.positions,
+          )
+          and {
+            delivered > 0,
+            a_out == a_in + delivered,
+            next.positions == left,
+          }
+        } else {
+          and {
+            unpaused(),
+            next.positions == d.positions,
+            fair(d.shares, m, a_in + deployed(d.positions), a_out - a_in),
+          }
+        }
+      // Cash pays the seller of a lease opened in this transaction. The fund
+      // value is unchanged: cash goes down by what `positions` goes up.
+      Deploy -> {
+        expect [(lease, terms)] = opened_leases(tx, own.output.address)
+        and {
+          m == 0,
+          approved(),
+          unpaused(),
+          terms.principal > 0,
+          !pairs.has_key(d.positions, lease),
+          a_out == a_in - terms.principal,
+          // A key seller: no script output (this state, the lease) can stand in.
+          when terms.seller.payment_credential is {
+            VerificationKey(_) -> True
+            Script(_) -> False
+          },
+          list.any(
+            tx.outputs,
+            fn(o) { o.address == terms.seller && paid_in(o) >= terms.principal },
+          ),
+          next.positions == [Pair(lease, terms.principal), ..d.positions],
+        }
       }
+      // The home is counted at cost until sold: the sale's proceeds enter
+      // cash and the position closes. A sale below cost lowers the share
+      // price only here (spec/fund.md).
+      Settle { lease } -> and {
+          m == 0,
+          approved(),
+          unpaused(),
+          pairs.has_key(d.positions, lease),
+          a_out >= a_in,
+          next.positions == pairs.delete_first(d.positions, lease),
+        }
     }
     and {
       out.address == own.output.address,
@@ -194,7 +297,7 @@ validator fund(
       pay_policy == "" || assets.lovelace_of(out.value) >= assets.lovelace_of(
         own.output.value,
       ),
-      state_datum(out).shares == d.shares + m,
+      next.shares == d.shares + m,
       moves,
     }
   }
@@ -220,6 +323,15 @@ const rent_ref: OutputReference = mock_output_reference(2)
 
 const lease_ref: OutputReference = mock_output_reference(3)
 
+const manager_a = #"d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+
+const manager_b = #"d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+
+const manager_c = #"d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3"
+
+// 2 of 3.
+const managers = [manager_a, manager_b, manager_c]
+
 fn state_value(amount: Int) -> Assets {
   from_lovelace(2_000_000)
     |> add(policy, fund_name, 1)
@@ -227,7 +339,7 @@ fn state_value(amount: Int) -> Assets {
 }
 
 fn state_output(shares: Int, amount: Int) -> Output {
-  let raw: Data = FundDatum { shares }
+  let raw: Data = FundDatum { shares, positions: [] }
   Output {
     address: fund_address,
     value: state_value(amount),
@@ -274,16 +386,17 @@ fn fund_tx(
 }
 
 fn run_state(shares_in: Int, tx: Transaction) -> Bool {
-  let raw: Data = FundDatum { shares: shares_in }
-  let rdmr: Data = Void
+  let raw: Data = FundDatum { shares: shares_in, positions: [] }
   fund.spend(
     mock_output_reference(0),
     tusdm_policy,
     tusdm_name,
     test_settings_policy,
     test_settings_token_name,
+    managers,
+    2,
     Some(raw),
-    rdmr,
+    Flow,
     state_ref,
     tx,
   )
@@ -291,15 +404,16 @@ fn run_state(shares_in: Int, tx: Transaction) -> Bool {
 
 fn run_rent(tx: Transaction) -> Bool {
   let tag: Data = mock_output_reference(9)
-  let rdmr: Data = Void
   fund.spend(
     mock_output_reference(0),
     tusdm_policy,
     tusdm_name,
     test_settings_policy,
     test_settings_token_name,
+    managers,
+    2,
     Some(tag),
-    rdmr,
+    Flow,
     rent_ref,
     tx,
   )
@@ -312,6 +426,8 @@ fn run_mint(rdmr: FundMint, tx: Transaction) -> Bool {
     tusdm_name,
     test_settings_policy,
     test_settings_token_name,
+    managers,
+    2,
     rdmr,
     policy,
     tx,
@@ -570,9 +686,9 @@ test withdraw_fails_over_share() fail {
 
 // In an ADA fund lovelace is the pooled asset: a withdraw lowers it.
 test withdraw_succeeds_pro_rata_ada_fund() {
-  let raw: Data = FundDatum { shares: 20_000_000 }
+  let raw: Data = FundDatum { shares: 20_000_000, positions: [] }
   let state = fn(shares: Int, lovelace: Int) {
-    let d: Data = FundDatum { shares }
+    let d: Data = FundDatum { shares, positions: [] }
     Output {
       address: fund_address,
       value: from_lovelace(lovelace) |> add(policy, fund_name, 1),
@@ -586,8 +702,10 @@ test withdraw_succeeds_pro_rata_ada_fund() {
     "",
     test_settings_policy,
     test_settings_token_name,
+    managers,
+    2,
     Some(raw),
-    Void,
+    Flow,
     state_ref,
     fund_tx(
       [
@@ -659,8 +777,15 @@ fn lease_terms(paid: Int, equity: Int) -> LeaseDatum {
     equity,
     period: 1_000,
     due: 10_000,
+    seller,
+    principal: 0,
   }
 }
+
+const seller: Address =
+  address.from_verification_key(
+    #"5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+  )
 
 fn lease_input(d: LeaseDatum) -> Input {
   let raw: Data = d
@@ -759,4 +884,419 @@ test deposit_fails_when_tx_consumes_second_fund_utxo() fail {
     10_000_000,
   )
   run_state(10_000_000, tx) && run_rent(tx)
+}
+
+// ------------------------------ Deploy / Settle ------------------------------
+
+// The lease being financed, and the one already holding a position.
+const lease_hash = #"66666666666666666666666666666666666666666666666666666666"
+
+const other_hash = #"77777777777777777777777777777777777777777777777777777777"
+
+fn state_at(shares: Int, cash: Int, positions: Pairs<ByteArray, Int>) -> Output {
+  let raw: Data = FundDatum { shares, positions }
+  Output { ..state_output(shares, cash), datum: InlineDatum(raw) }
+}
+
+fn run_with(
+  d: FundDatum,
+  rdmr: FundSpend,
+  threshold: Int,
+  tx: Transaction,
+) -> Bool {
+  let raw: Data = d
+  fund.spend(
+    mock_output_reference(0),
+    tusdm_policy,
+    tusdm_name,
+    test_settings_policy,
+    test_settings_token_name,
+    managers,
+    threshold,
+    Some(raw),
+    rdmr,
+    state_ref,
+    tx,
+  )
+}
+
+fn deploy_terms(principal: Int) -> LeaseDatum {
+  LeaseDatum { ..lease_terms(0, 0), principal }
+}
+
+fn opened(d: LeaseDatum) -> Output {
+  let raw: Data = d
+  Output {
+    address: address.from_script(lease_hash),
+    value: from_lovelace(2_000_000) |> add(lease_hash, "lease", 1),
+    datum: InlineDatum(raw),
+    reference_script: None,
+  }
+}
+
+fn paid_to(to: Address, amount: Int) -> Output {
+  Output {
+    address: to,
+    value: from_lovelace(1_500_000) |> add(tusdm_policy, tusdm_name, amount),
+    datum: NoDatum,
+    reference_script: None,
+  }
+}
+
+// 10 cash, 10 shares; 6 goes to the seller of a new lease.
+fn deploy_tx(signers: List<ByteArray>) -> Transaction {
+  Transaction {
+    ..placeholder,
+    inputs: [state_input(10_000_000, 10_000_000)],
+    outputs: [
+      state_at(10_000_000, 4_000_000, [Pair(lease_hash, 6_000_000)]),
+      opened(deploy_terms(6_000_000)),
+      paid_to(seller, 6_000_000),
+    ],
+    mint: from_asset(lease_hash, "lease", 1),
+    extra_signatories: signers,
+  }
+    |> with_settings(False)
+}
+
+fn run_deploy(tx: Transaction) -> Bool {
+  run_with(FundDatum { shares: 10_000_000, positions: [] }, Deploy, 2, tx)
+}
+
+test deploy_succeeds_with_two_of_three() {
+  run_deploy(deploy_tx([manager_a, manager_c]))
+}
+
+test deploy_fails_with_one_signature() fail {
+  run_deploy(deploy_tx([manager_b]))
+}
+
+test deploy_fails_with_the_same_signature_twice() fail {
+  run_deploy(deploy_tx([manager_a, manager_a]))
+}
+
+test deploy_fails_with_signers_outside_managers() fail {
+  run_deploy(
+    deploy_tx(
+      [
+        #"e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+        #"e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2",
+      ],
+    ),
+  )
+}
+
+test deploy_fails_with_zero_threshold() fail {
+  run_with(
+    FundDatum { shares: 10_000_000, positions: [] },
+    Deploy,
+    0,
+    deploy_tx([manager_a, manager_b, manager_c]),
+  )
+}
+
+test deploy_fails_while_paused() fail {
+  run_deploy(deploy_tx([manager_a, manager_b]) |> with_settings(True))
+}
+
+test deploy_fails_to_another_address() fail {
+  let tx = deploy_tx([manager_a, manager_b])
+  expect [state, lease, _] = tx.outputs
+  run_deploy(
+    Transaction {
+      ..tx,
+      outputs: [
+        state,
+        lease,
+        paid_to(address.from_verification_key(manager_a), 6_000_000),
+      ],
+    },
+  )
+}
+
+test deploy_fails_taking_more_than_principal() fail {
+  let tx = deploy_tx([manager_a, manager_b])
+  expect [_, lease, pay] = tx.outputs
+  run_deploy(
+    Transaction {
+      ..tx,
+      outputs: [
+        state_at(10_000_000, 3_999_999, [Pair(lease_hash, 6_000_000)]),
+        lease,
+        pay,
+      ],
+    },
+  )
+}
+
+test deploy_fails_without_a_lease_opened() fail {
+  run_deploy(
+    Transaction { ..deploy_tx([manager_a, manager_b]), mint: assets.zero },
+  )
+}
+
+test deploy_fails_for_a_lease_of_another_treasury() fail {
+  let tx = deploy_tx([manager_a, manager_b])
+  expect [state, _, pay] = tx.outputs
+  let elsewhere = LeaseDatum {
+    ..deploy_terms(6_000_000),
+    treasury: address.from_script(other_hash),
+  }
+  run_deploy(Transaction { ..tx, outputs: [state, opened(elsewhere), pay] })
+}
+
+test deploy_fails_without_recording_the_position() fail {
+  let tx = deploy_tx([manager_a, manager_b])
+  expect [_, lease, pay] = tx.outputs
+  run_deploy(
+    Transaction {
+      ..tx,
+      outputs: [state_at(10_000_000, 4_000_000, []), lease, pay],
+    },
+  )
+}
+
+test deploy_fails_minting_shares() fail {
+  let tx = deploy_tx([manager_a, manager_b])
+  expect [_, lease, pay] = tx.outputs
+  run_deploy(
+    Transaction {
+      ..tx,
+      outputs: [
+        state_at(11_000_000, 4_000_000, [Pair(lease_hash, 6_000_000)]),
+        lease,
+        pay,
+      ],
+      mint: tx.mint |> add(policy, share_name, 1_000_000),
+    },
+  )
+}
+
+// After a Deploy the fund is worth 4 cash + 6 deployed for 10 shares: one
+// share still costs one unit (S3).
+fn after_deploy() -> FundDatum {
+  FundDatum { shares: 10_000_000, positions: [Pair(lease_hash, 6_000_000)] }
+}
+
+fn moved(cash_out: Int, shares_out: Int, m: Int) -> Transaction {
+  fund_tx(
+    [
+      Input {
+        output_reference: state_ref,
+        output: state_at(10_000_000, 4_000_000, [Pair(lease_hash, 6_000_000)]),
+      },
+    ],
+    [state_at(shares_out, cash_out, [Pair(lease_hash, 6_000_000)])],
+    m,
+  )
+}
+
+test deposit_after_deploy_prices_at_cash_plus_deployed() {
+  run_with(after_deploy(), Flow, 2, moved(5_000_000, 11_000_000, 1_000_000))
+}
+
+test deposit_after_deploy_fails_at_cash_only_price() fail {
+  run_with(after_deploy(), Flow, 2, moved(5_000_000, 12_500_000, 2_500_000))
+}
+
+test withdraw_after_deploy_prices_at_cash_plus_deployed() {
+  run_with(after_deploy(), Flow, 2, moved(2_000_000, 8_000_000, -2_000_000))
+}
+
+test withdraw_after_deploy_fails_above_its_share() fail {
+  run_with(after_deploy(), Flow, 2, moved(1_999_999, 8_000_000, -2_000_000))
+}
+
+test deposit_fails_dropping_a_position() fail {
+  let tx = moved(5_000_000, 11_000_000, 1_000_000)
+  run_with(
+    after_deploy(),
+    Flow,
+    2,
+    Transaction { ..tx, outputs: [state_at(11_000_000, 5_000_000, [])] },
+  )
+}
+
+// Complete: the escrow enters cash and the lease's position closes (S5).
+fn complete_tx(positions_out: Pairs<ByteArray, Int>) -> Transaction {
+  Transaction {
+    ..placeholder,
+    inputs: [
+      lease_input(lease_terms(2, 500_000)),
+      Input {
+        output_reference: state_ref,
+        output: state_at(10_000_000, 4_000_000, [Pair(lease_hash, 6_000_000)]),
+      },
+    ],
+    outputs: [state_at(10_000_000, 4_500_000, positions_out)],
+  }
+}
+
+test complete_closes_the_position() {
+  run_with(after_deploy(), Flow, 2, complete_tx([]))
+}
+
+test complete_fails_keeping_the_position() fail {
+  run_with(after_deploy(), Flow, 2, complete_tx([Pair(lease_hash, 6_000_000)]))
+}
+
+test rent_fails_closing_the_position() fail {
+  run_with(
+    after_deploy(),
+    Flow,
+    2,
+    Transaction {
+      ..placeholder,
+      inputs: [
+        lease_input(lease_terms(0, 0)),
+        Input {
+          output_reference: state_ref,
+          output: state_at(10_000_000, 4_000_000, [Pair(lease_hash, 6_000_000)]),
+        },
+      ],
+      outputs: [state_at(10_000_000, 4_750_000, [])],
+    },
+  )
+}
+
+// Settle: a defaulted home was sold (S4).
+fn settle_tx(cash_out: Int, signers: List<ByteArray>) -> Transaction {
+  Transaction {
+    ..placeholder,
+    inputs: [
+      Input {
+        output_reference: state_ref,
+        output: state_at(10_000_000, 4_000_000, [Pair(lease_hash, 6_000_000)]),
+      },
+    ],
+    outputs: [state_at(10_000_000, cash_out, [])],
+    extra_signatories: signers,
+  }
+    |> with_settings(False)
+}
+
+test settle_succeeds_with_the_sale_proceeds() {
+  run_with(
+    after_deploy(),
+    Settle(lease_hash),
+    2,
+    settle_tx(10_500_000, [manager_b, manager_c]),
+  )
+}
+
+test settle_succeeds_below_cost() {
+  run_with(
+    after_deploy(),
+    Settle(lease_hash),
+    2,
+    settle_tx(7_000_000, [manager_a, manager_b]),
+  )
+}
+
+test settle_fails_with_one_signature() fail {
+  run_with(
+    after_deploy(),
+    Settle(lease_hash),
+    2,
+    settle_tx(10_000_000, [manager_a]),
+  )
+}
+
+test settle_fails_taking_cash_out() fail {
+  run_with(
+    after_deploy(),
+    Settle(lease_hash),
+    2,
+    settle_tx(3_999_999, [manager_a, manager_b]),
+  )
+}
+
+test settle_fails_for_an_unknown_lease() fail {
+  run_with(
+    after_deploy(),
+    Settle(other_hash),
+    2,
+    settle_tx(10_000_000, [manager_a, manager_b]),
+  )
+}
+
+test settle_fails_while_paused() fail {
+  run_with(
+    after_deploy(),
+    Settle(lease_hash),
+    2,
+    settle_tx(10_000_000, [manager_a, manager_b]) |> with_settings(True),
+  )
+}
+
+// Regressions from the independent review (advisories A1-A3).
+
+// A1: terms come only from the output holding the lease NFT, so a decoy
+// output at the same script cannot name the seller.
+test deploy_fails_reading_terms_from_an_output_without_the_nft() fail {
+  let attacker = address.from_verification_key(manager_c)
+  let real = LeaseDatum {
+    ..deploy_terms(0),
+    treasury: address.from_verification_key(manager_a),
+  }
+  let decoy_raw: Data = LeaseDatum {
+    ..deploy_terms(6_000_000),
+    seller: attacker,
+  }
+  let decoy = Output {
+    address: address.from_script(lease_hash),
+    value: from_lovelace(2_000_000),
+    datum: InlineDatum(decoy_raw),
+    reference_script: None,
+  }
+  run_deploy(
+    Transaction {
+      ..placeholder,
+      inputs: [state_input(10_000_000, 10_000_000)],
+      outputs: [
+        state_at(10_000_000, 4_000_000, [Pair(lease_hash, 6_000_000)]),
+        opened(real),
+        decoy,
+        paid_to(attacker, 6_000_000),
+      ],
+      mint: from_asset(lease_hash, "lease", 1),
+      extra_signatories: [manager_a, manager_b],
+    }
+      |> with_settings(False),
+  )
+}
+
+// A2: a script seller could be the fund state itself, which already holds
+// more than the principal.
+test deploy_fails_when_the_seller_is_the_fund() fail {
+  let tx = deploy_tx([manager_a, manager_b])
+  expect [_, _, pay] = tx.outputs
+  run_deploy(
+    Transaction {
+      ..tx,
+      outputs: [
+        state_at(10_000_000, 6_000_000, [Pair(lease_hash, 4_000_000)]),
+        opened(LeaseDatum { ..deploy_terms(4_000_000), seller: fund_address }),
+        pay,
+      ],
+    },
+  )
+}
+
+// A3: a manager listed twice still counts once.
+test deploy_fails_with_a_manager_listed_twice() fail {
+  let raw: Data = FundDatum { shares: 10_000_000, positions: [] }
+  fund.spend(
+    mock_output_reference(0),
+    tusdm_policy,
+    tusdm_name,
+    test_settings_policy,
+    test_settings_token_name,
+    [manager_a, manager_a, manager_b],
+    2,
+    Some(raw),
+    Deploy,
+    state_ref,
+    deploy_tx([manager_a]),
+  )
 }

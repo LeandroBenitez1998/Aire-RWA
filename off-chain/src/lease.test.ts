@@ -7,6 +7,7 @@ import type { UTxO } from "@meshsdk/core";
 import {
   ADA,
   completeParts,
+  deployParts,
   decodeLeaseDatum,
   defaultParts,
   exitParts,
@@ -25,7 +26,9 @@ import {
   type PayAsset,
 } from "./lease.js";
 import { settingsRefFor } from "./settings.js";
-import { FundContract } from "./fund.js";
+import { decodeFundDatum, encodeFundDatum, FundContract } from "./fund.js";
+
+const MANAGERS = ["d1".repeat(28), "d2".repeat(28), "d3".repeat(28)];
 
 const bundled = hasBundledBlueprint();
 
@@ -48,6 +51,8 @@ const DATUM: LeaseDatum = {
   equity: 750_000n,
   period: 2_592_000_000n,
   due: 1_800_000_000_000n,
+  seller: OPERATOR,
+  principal: 0n,
 };
 
 const TERMS = {
@@ -378,10 +383,12 @@ describe.runIf(bundled)("lease pays into a fund treasury", () => {
     network: "preprod",
     payAsset: TUSDM_PREPROD,
     settings: settingsRefFor({ seedUtxo: SEED, authKeyHash: "0".repeat(56), applyDelay: 0 }, 0),
+    managers: MANAGERS,
+    threshold: 2,
   }).getScripts(SEED);
   const FUND_ADDR = realFund.address;
   const FUND_UNIT = realFund.fundUnit;
-  const fundState = (lovelace: bigint, tusdm?: bigint): UTxO => ({
+  const fundState = (lovelace: bigint, tusdm?: bigint, positions: [string, bigint][] = []): UTxO => ({
     input: { txHash: "7".repeat(64), outputIndex: 2 },
     output: {
       address: FUND_ADDR,
@@ -390,8 +397,7 @@ describe.runIf(bundled)("lease pays into a fund treasury", () => {
         { unit: FUND_UNIT, quantity: "1" },
         ...(tusdm === undefined ? [] : [{ unit: TUSDM, quantity: String(tusdm) }]),
       ],
-      // FundDatum { shares: 40 }
-      plutusData: serializeData({ alternative: 0, fields: [40] }, "Mesh"),
+      plutusData: serializeData(encodeFundDatum({ shares: 40n, positions }), "Mesh"),
     },
   });
   const toFund = { ...OPEN, treasury: FUND_ADDR };
@@ -439,5 +445,66 @@ describe.runIf(bundled)("lease pays into a fund treasury", () => {
     });
     expect(outputs(parts).some((o) => o.label === "escrow")).toBe(false);
     expect(qty(out(parts, "fund"), TUSDM)).toBe(40_500_000n);
+  });
+
+  it("complete closes the lease's position and keeps the others", () => {
+    const leaseHash = leaseState(TUSDM_PREPROD, toFund).scripts.policyId;
+    const other: [string, bigint] = ["7".repeat(56), 3_000_000n];
+    const fund = {
+      state: fundState(2_000_000n, 40_000_000n, [[leaseHash, 6_000_000n], other]),
+      script: realFund.script,
+    };
+    const parts = completeParts(leaseState(TUSDM_PREPROD, { ...toFund, equity: 500_000n }), SETTINGS_UTXO, {
+      fund,
+      payAsset: TUSDM_PREPROD,
+      coinsPerUtxoSize: COINS_PER_UTXO_SIZE,
+    });
+    expect(decodeFundDatum(out(parts, "fund").output.plutus_data!.value.hex)).toEqual({ shares: 40n, positions: [other] });
+  });
+
+  describe("deploy (the fund finances the home at Open)", () => {
+    const LEASE_HASH = "6".repeat(56);
+    const SELLER = serializeAddressObj(pubKeyAddress("5e".repeat(28)), 0);
+    const financed = { seller: SELLER, principal: 6_000_000n };
+    const deploy = (state: UTxO, signers = MANAGERS.slice(0, 2)) =>
+      deployParts({ state, script: realFund.script }, TUSDM, financed, LEASE_HASH, signers, COINS_PER_UTXO_SIZE, SETTINGS_UTXO);
+
+    it("pays the seller exactly the principal from cash and records the position", () => {
+      const parts = deploy(fundState(2_000_000n, 10_000_000n));
+      expect(allParts(parts).find((p) => p.label === "fundState")?.kind).toBe("spend");
+      expect(allParts(parts).find((p) => p.label === "settings")?.kind).toBe("referenceInput");
+      const state = out(parts, "fund");
+      expect(qty(state, TUSDM)).toBe(4_000_000n);
+      expect(qty(state, "lovelace")).toBeGreaterThanOrEqual(2_000_000n);
+      expect(decodeFundDatum(state.output.plutus_data!.value.hex)).toEqual({
+        shares: 40n,
+        positions: [[LEASE_HASH, 6_000_000n]],
+      });
+      const seller = out(parts, "seller");
+      expect(seller.output.address).toBe(SELLER);
+      expect(qty(seller, TUSDM)).toBe(6_000_000n);
+    });
+
+    it("refuses when the fund's cash is short of the principal", () => {
+      expect(() => deploy(fundState(2_000_000n, 5_999_999n))).toThrow(/less than the principal/);
+    });
+
+    it("refuses a lease the fund already financed", () => {
+      expect(() => deploy(fundState(2_000_000n, 10_000_000n, [[LEASE_HASH, 1n]]))).toThrow(/already financed/);
+    });
+
+    it("refuses without manager signatures", () => {
+      expect(() => deploy(fundState(2_000_000n, 10_000_000n), [])).toThrow(/managers/);
+    });
+
+    it("validateTerms refuses a financed lease without a fund treasury or seller", () => {
+      expect(() => validateTerms({ ...TERMS, principal: 1n, sellerAddress: SELLER, managerSigners: MANAGERS })).toThrow(
+        /fund treasury/,
+      );
+      expect(() =>
+        validateTerms({ ...TERMS, treasuryAddress: FUND_ADDR, principal: 1n, managerSigners: MANAGERS }),
+      ).toThrow(/seller/);
+      expect(() => validateTerms({ ...TERMS, principal: -1n })).toThrow(/principal/);
+    });
   });
 });

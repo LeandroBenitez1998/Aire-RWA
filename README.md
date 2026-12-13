@@ -327,7 +327,7 @@ just -f web/Justfile dev    # http://localhost:3000, the demo is on /demo
 
 ```bash
 # Lease
-just -f off-chain/Justfile lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target> [period-ms]
+just -f off-chain/Justfile lease-open <resident-addr> <treasury-addr> <installment> <equity-bps> <target> [period-ms] [principal seller-addr]
 just -f off-chain/Justfile lease-pay <seed>
 just -f off-chain/Justfile lease-status <seed>
 just -f off-chain/Justfile lease-complete <seed>
@@ -339,7 +339,15 @@ just -f off-chain/Justfile fund-open
 just -f off-chain/Justfile fund-deposit <seed> <amount>
 just -f off-chain/Justfile fund-withdraw <seed> <shares>
 just -f off-chain/Justfile fund-status <seed>
+just -f off-chain/Justfile fund-settle <seed> <lease-script-hash> <proceeds>
 ```
+
+A lease opened with `principal` and `seller-addr` is financed by its treasury
+fund (Deploy): in the same transaction the fund pays `principal` from its cash
+to the seller and records it as a position, so the share price stays at
+(cash + deployed) / shares. `threshold` of the fund's managers must sign. When
+a defaulted home is sold, `fund-settle` brings the proceeds in and closes the
+position (spec/fund.md).
 
 Amounts are base units of the payment asset (millionths of a tUSDM, or
 lovelace). `lease-open` and `fund-open` print the seed (`txhash#index`) that
@@ -364,6 +372,9 @@ never put keys there.
 | `NEXT_PUBLIC_LEASE_SEED` | `web/.env.local` | Seed of the lease the tenant screen pays into. |
 | `NEXT_PUBLIC_FUND_SEED` | `web/.env.local` | Seed of the fund the investor screen uses; when set, tenant payments into a fund treasury grow its state. |
 | `FUND_SEED` | environment | Seed of the fund a lease pays into, for the CLI `lease-pay` / `lease-complete` when the treasury is a fund. |
+| `FUND_MANAGERS` | environment | Comma-separated key hashes allowed to sign a Deploy or Settle. A fund parameter: it sets the fund's address. |
+| `FUND_THRESHOLD` | environment | How many distinct managers must sign (1..number of managers). Also a fund parameter. |
+| `MANAGER_MNEMONICS` | `off-chain/.env.local` | Manager wallets that sign a financed `lease-open` or `fund-settle`, one mnemonic per `;`. |
 | `INDEXER_URL` | root `.env` | Written by `just -f devnet/Justfile dev`; when set, everything targets the local devnet. |
 
 ## Repository layout

@@ -10,6 +10,10 @@ use cardano/address.{Address}
 /// `(treasury script hash, fund_name)`.
 pub const fund_name = "fund"
 
+/// Asset name of a lease's thread NFT. The fund sees a lease being opened in
+/// a Deploy by this name minted under the lease's own script hash.
+pub const lease_name = "lease"
+
 pub type LeaseDatum {
   resident: Address,
   operator: VerificationKeyHash,
@@ -25,6 +29,19 @@ pub type LeaseDatum {
   /// needs a validity lower bound before it; after it the operator may
   /// `Default`.
   due: Int,
+  /// Who sells the home. A Deploy pays `principal` here.
+  seller: Address,
+  /// What the fund paid for the home (0: the fund did not finance it).
+  principal: Int,
+}
+
+/// Datum of the fund's state UTxO (spec/fund.md). Here so the lease can check
+/// that a financed Open records its position in the fund.
+pub type FundDatum {
+  shares: Int,
+  /// Capital deployed into homes: lease script hash -> principal paid to the
+  /// seller. Counted at cost until the home is sold.
+  positions: Pairs<ByteArray, Int>,
 }
 
 /// Equity share of one installment, in base units of the payment asset.

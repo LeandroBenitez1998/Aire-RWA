@@ -16,6 +16,8 @@ import {
   type LeaseView,
 } from "@/lib/lease-client";
 import type { Pilot } from "@/lib/pilots";
+import { GlassActionButton } from "@/components/liquid-glass/glass-action-button";
+import { toast } from "@/components/liquid-glass/glass-toast";
 
 const POLL_MS = 10_000;
 const POLL_TRIES = 18; // ~3 minutes
@@ -68,7 +70,6 @@ export function PilotInvest({
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState<Busy>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const loadBalances = useCallback(async (who: Investor, current: FundView | null | undefined) => {
     const { tusdm, ada } = await investorBalances(who);
@@ -79,13 +80,12 @@ export function PilotInvest({
   const connect = useCallback(
     async (current: FundView | null | undefined) => {
       setBusy("connect");
-      setError(null);
       try {
         const who = await connectInvestor();
         setInvestor(who);
         await loadBalances(who, current);
       } catch (err) {
-        setError(friendlyError(err));
+        toast.error("No se pudo conectar con Lace", { description: friendlyError(err), duration: 8000 });
       } finally {
         setBusy(null);
       }
@@ -102,16 +102,21 @@ export function PilotInvest({
       },
       (err) => {
         setFund(null);
-        setError(friendlyError(err));
+        // `id` updates the same toast in place instead of stacking a duplicate on re-render.
+        toast.error("No se pudo leer el Fondo Aire", {
+          id: "pilot-fund-read",
+          description: friendlyError(err),
+          duration: 8000,
+        });
       },
     );
   }, [connect]);
 
   // Runs a fund transaction, then waits until the chain shows the new share supply.
+  // Errors propagate: the action button and the withdraw caller surface them (toast).
   async function run(kind: "deposit" | "withdraw", action: (who: Investor) => Promise<string>) {
-    if (!investor || !fund) return;
+    if (!investor || !fund) throw new Error("Todavía no se puede operar: falta conectar la wallet o leer el fondo.");
     setBusy(kind);
-    setError(null);
     setTxHash(null);
     try {
       const hash = await action(investor);
@@ -127,8 +132,6 @@ export function PilotInvest({
         }
       }
       setAmount("");
-    } catch (err) {
-      setError(friendlyError(err));
     } finally {
       setBusy(null);
     }
@@ -136,14 +139,14 @@ export function PilotInvest({
 
   const sending = busy === "deposit" || busy === "withdraw";
   const parsed = parseTusdm(amount);
-  const minted = fund ? mintPreview(parsed, fund.assets, fund.shares) : 0n;
+  const minted = fund ? mintPreview(parsed, fund.value, fund.shares) : 0n;
   const check = checkInvestment({
     amount: parsed,
     balance: balances?.tusdm ?? 0n,
     ada: balances?.ada ?? 0n,
     shares: minted,
   });
-  const exitValue = balances && fund ? holdingValue(balances.shares, fund.assets, fund.shares) : 0n;
+  const exitValue = balances && fund ? holdingValue(balances.shares, fund.value, fund.shares) : 0n;
   const progress = lease.target > 0n ? Number((lease.equity * 100n) / lease.target) : 0;
 
   return (
@@ -202,9 +205,9 @@ export function PilotInvest({
               <dl className="mt-4 space-y-2 border-t border-white/15 pt-4">
                 {fund ? (
                   <>
-                    <Row label="Total en el fondo">{formatTusdm(fund.assets)}</Row>
+                    <Row label="Total en el fondo">{formatTusdm(fund.value)}</Row>
                     <Row label="Valor de la cuotaparte">
-                      {sharePrice(fund.assets, fund.shares).toLocaleString("es-AR", { maximumFractionDigits: 4 })} tUSDM
+                      {sharePrice(fund.value, fund.shares).toLocaleString("es-AR", { maximumFractionDigits: 4 })} tUSDM
                     </Row>
                     <Row label="Contrato del fondo">
                       <a className="font-mono underline" href={scanUrl("address", fund.address)} target="_blank" rel="noreferrer">
@@ -235,13 +238,8 @@ export function PilotInvest({
                   )}
                 </div>
               ) : (
-                <form
-                  className="space-y-3"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (parsed && check.ok) void run("deposit", (who) => depositToFund(who, parsed));
-                  }}
-                >
+                <form className="space-y-3" onSubmit={(e) => e.preventDefault()}>
+                  {/* The submit button below runs the action; this only stops the reload (Enter in the amount re-clicks it). */}
                   <label className="block font-medium" htmlFor={`monto-${pilot.id}`}>
                     ¿Cuánto querés invertir?
                   </label>
@@ -272,9 +270,25 @@ export function PilotInvest({
                   {parsed && check.ok && (
                     <p className="text-white/70">Recibirías {shareCount(minted)} cuotapartes del Fondo Aire.</p>
                   )}
-                  <button type="submit" className={primary} disabled={busy !== null || !check.ok}>
-                    {busy === "deposit" ? "Invirtiendo…" : "Invertir"}
-                  </button>
+                  <GlassActionButton
+                    type="submit"
+                    material="tinted"
+                    className="bg-white text-[#0b2547]"
+                    disabled={busy !== null || !check.ok}
+                    pendingLabel="Invirtiendo…"
+                    successLabel="Invertido"
+                    errorLabel="No se invirtió · Reintentar"
+                    resetAfter={2400}
+                    onAction={() => {
+                      if (!parsed || !check.ok) throw new Error("Revisá el monto: no se puede invertir en estas condiciones.");
+                      return run("deposit", (who) => depositToFund(who, parsed));
+                    }}
+                    onActionError={(err) =>
+                      toast.error("No se pudo invertir", { description: friendlyError(err), duration: 8000 })
+                    }
+                  >
+                    Invertir
+                  </GlassActionButton>
                 </form>
               )}
 
@@ -287,8 +301,6 @@ export function PilotInvest({
                   {sending ? " · esperando confirmación…" : " · también figura en Actividad."}
                 </p>
               )}
-              {error && <p className="mt-4 text-red-300">{error}</p>}
-
               {investor && balances && balances.shares > 0n && (
                 <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-white/15 pt-4">
                   <span className="text-xs text-white/60">Salís del fondo cuando quieras:</span>
@@ -296,7 +308,11 @@ export function PilotInvest({
                     type="button"
                     className={secondary}
                     disabled={busy !== null}
-                    onClick={() => void run("withdraw", (who) => withdrawFromFund(who, balances.shares))}
+                    onClick={() =>
+                      void run("withdraw", (who) => withdrawFromFund(who, balances.shares)).catch((err: unknown) =>
+                        toast.error("No se pudo retirar del fondo", { description: friendlyError(err), duration: 8000 }),
+                      )
+                    }
                   >
                     {busy === "withdraw" ? "Retirando…" : `Retirar todo (${formatTusdm(exitValue)})`}
                   </button>

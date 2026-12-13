@@ -160,8 +160,8 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
     );
   }
 
-  const price = sharePrice(fund.assets, fund.shares);
-  const value = holdingValue(held, fund.assets, fund.shares);
+  const price = sharePrice(fund.value, fund.shares);
+  const value = holdingValue(held, fund.value, fund.shares);
   const part = fund.shares > 0n ? Number(held) / Number(fund.shares) : 0;
   const rows = yieldSources(
     PILOTS.map((p) => ({ name: `${p.name} · ${p.zone}`, lease: leases[p.id] })),
@@ -169,7 +169,7 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
     { held, total: fund.shares },
   );
   const rentNext = rows.reduce((sum, r) => sum + r.rentPerInstallment, 0n);
-  const perRound = fundYield(rentNext, fund.assets);
+  const perRound = fundYield(rentNext, fund.value);
   const cutNext = rows.reduce((sum, r) => sum + r.yourCut, 0n);
 
   const position = (
@@ -294,7 +294,15 @@ export function PortfolioPanel({ onTx }: { onTx?: (hash: string) => void }) {
                 <dl className="space-y-2">
                   <div className="flex justify-between gap-4">
                     <dt className="text-white/60">Total en el fondo</dt>
+                    <dd className="tabular-nums">{formatTusdm(fund.value)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-white/60">En caja</dt>
                     <dd className="tabular-nums">{formatTusdm(fund.assets)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-white/60">Invertido en casas (al costo)</dt>
+                    <dd className="tabular-nums">{formatTusdm(fund.deployed)}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
                     <dt className="text-white/60">Cuotapartes emitidas</dt>
