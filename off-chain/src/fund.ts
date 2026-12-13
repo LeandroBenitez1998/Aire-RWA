@@ -2,7 +2,8 @@ import {
   applyParamsToScript,
   builtinByteString,
   BuiltTx,
-  deserializeDatum,
+  guard,
+  integer,
   mConStr0,
   mConStr1,
   mint,
@@ -28,6 +29,15 @@ import {
   SeedUtxo,
   SettingsRef,
 } from "./contract.js";
+import {
+  decodeFundDatum,
+  deployedOf,
+  encodeFundDatum,
+  FLOW,
+  settleRedeemer,
+  type FundDatum,
+  type Position,
+} from "./fund-datum.js";
 import { FUND_TOKEN, payUnit, type PayAsset } from "./lease.js";
 
 // Off-chain bindings for the investor `fund` validator (spec/fund.md,
@@ -37,14 +47,13 @@ import { FUND_TOKEN, payUnit, type PayAsset } from "./lease.js";
 // withdraws a proportional part. Deposits and withdrawals read the Settings
 // pause flag.
 
-export { FUND_TOKEN };
+export { FUND_TOKEN, decodeFundDatum, deployedOf, encodeFundDatum, type FundDatum, type Position };
 export const SHARE_TOKEN = stringToHex("share");
 /** Smallest first deposit the validator accepts (on-chain `min_first_deposit`). */
 export const MIN_FIRST_DEPOSIT = 1_000_000n;
 
 const OPEN = mConStr0([]);
 const SHARES = mConStr1([]);
-const ANY = mConStr0([]); // the spend handler ignores its redeemer
 
 export type FundScripts = {
   script: string;
@@ -58,9 +67,13 @@ export type FundScripts = {
 /** The fund on chain: its state UTxO and totals. */
 export type FundState = {
   state: UTxO;
-  /** Payment asset in the state: the pool shares are priced against. */
+  /** Payment asset in the state: the fund's cash. */
   assets: bigint;
   shares: bigint;
+  /** Homes the fund paid for, at cost (lease script hash -> principal). */
+  positions: Position[];
+  /** Sum of `positions`. Shares are priced against `assets + deployed`. */
+  deployed: bigint;
   scripts: FundScripts;
 };
 
@@ -78,17 +91,6 @@ export function payoutFor(burn: bigint, assets: bigint, shares: bigint): bigint 
   return (burn * assets) / shares;
 }
 
-export function encodeFundDatum(shares: bigint) {
-  return mConStr0([shares]);
-}
-
-export function decodeFundDatum(cbor: string): bigint {
-  const { fields } = deserializeDatum<{ fields: { int?: number | bigint }[] }>(cbor);
-  const n = fields?.[0]?.int;
-  if (fields?.length !== 1 || n === undefined) throw new Error("not a FundDatum");
-  return BigInt(n);
-}
-
 function quantityOf(utxo: UTxO, unit: string): bigint {
   return BigInt(utxo.output.amount.find((a) => a.unit === unit)?.quantity ?? "0");
 }
@@ -100,10 +102,13 @@ function quantityOf(utxo: UTxO, unit: string): bigint {
 export function fundStateOf(utxos: UTxO[], scripts: FundScripts, payAsset: PayAsset): FundState | undefined {
   const state = utxos.find((u) => quantityOf(u, scripts.fundUnit) === 1n && u.output.plutusData !== undefined);
   if (state === undefined) return undefined;
+  const datum = decodeFundDatum(state.output.plutusData!);
   return {
     state,
     assets: quantityOf(state, payUnit(payAsset)),
-    shares: decodeFundDatum(state.output.plutusData!),
+    shares: datum.shares,
+    positions: datum.positions,
+    deployed: deployedOf(datum),
     scripts,
   };
 }
@@ -123,21 +128,21 @@ export function updateParts(
   settingsUtxo: UTxO,
 ) {
   if (shareDelta === 0n) throw new Error("a deposit or withdraw moves shares; rent reaches the fund through a lease payment");
-  const { state, scripts, shares } = fund;
+  const { state, scripts, shares, positions } = fund;
   const script = { code: scripts.script, version: LANGUAGE_VERSION };
   const unit = payUnit(payAsset);
   const statePart = (lovelace: bigint) =>
     output({
       address: scripts.address,
       value: { lovelace, [scripts.fundUnit]: 1n, ...(unit === "lovelace" ? {} : { [unit]: assetsOut }) },
-      datum: { type: "inline", data: encodeFundDatum(shares + shareDelta) },
+      datum: { type: "inline", data: encodeFundDatum({ shares: shares + shareDelta, positions }) },
       label: "fund",
     });
   const lovelaceIn = quantityOf(state, "lovelace");
   // Lovelace never decreases in a token fund (on-chain drain guard); grow it if min-UTxO needs more.
   const lovelace = unit === "lovelace" ? assetsOut : maxOf(lovelaceIn, minCoin(statePart(lovelaceIn), { coinsPerUtxoSize }));
   return [
-    spend.plutus({ utxo: state, script, redeemer: { data: ANY }, label: "fundState" }),
+    spend.plutus({ utxo: state, script, redeemer: { data: FLOW }, label: "fundState" }),
     mint.plutus({ script, redeemer: { data: SHARES }, assets: { [SHARE_TOKEN]: shareDelta }, label: "shares" }),
     referenceInput({ utxo: settingsUtxo, label: "settings" }),
     statePart(lovelace),
@@ -150,9 +155,22 @@ export type FundContractInput = {
   /** Pays fees, gets change (minted shares, withdrawals), signs. */
   wallet: TxWallet;
   payAsset: PayAsset;
-  /** The Settings instance whose pause flag stops deposits and withdrawals. */
+  /** The Settings instance whose pause flag stops deposits, withdrawals, Deploy and Settle. */
   settings: SettingsRef;
+  /** Key hashes allowed to sign a Deploy or Settle. Part of the fund's identity (its address). */
+  managers: string[];
+  /** How many distinct `managers` must sign (> 0). */
+  threshold: number;
 };
+
+/** Throw on a manager set the validator would make unusable (threshold 0 never passes). */
+export function validateManagers(managers: string[], threshold: number): void {
+  if (managers.some((k) => !/^[0-9a-f]{56}$/.test(k))) throw new Error("each manager must be a 28-byte key hash (hex)");
+  if (new Set(managers).size !== managers.length) throw new Error("managers must be distinct");
+  if (!Number.isInteger(threshold) || threshold < 1 || threshold > managers.length) {
+    throw new Error(`threshold must be between 1 and ${managers.length} (the number of managers)`);
+  }
+}
 
 export class FundContract {
   private readonly provider: GiftCardProvider;
@@ -160,8 +178,13 @@ export class FundContract {
   private readonly payAsset: PayAsset;
   private readonly settings: SettingsRef;
   private readonly builder: TxBuilder;
+  private readonly managers: string[];
+  private readonly threshold: number;
 
   constructor(input: FundContractInput) {
+    validateManagers(input.managers, input.threshold);
+    this.managers = input.managers;
+    this.threshold = input.threshold;
     this.settings = input.settings;
     this.provider = input.provider;
     this.wallet = input.wallet;
@@ -182,6 +205,8 @@ export class FundContract {
         builtinByteString(this.payAsset.assetName),
         builtinByteString(this.settings.policyId),
         builtinByteString(this.settings.tokenName),
+        { list: this.managers.map((k) => builtinByteString(k)) },
+        integer(this.threshold),
       ],
       "JSON",
     );
@@ -238,7 +263,7 @@ export class FundContract {
         output({
           address: scripts.address,
           value: { [scripts.fundUnit]: 1n },
-          datum: { type: "inline", data: encodeFundDatum(0n) },
+          datum: { type: "inline", data: encodeFundDatum({ shares: 0n, positions: [] }) },
           label: "fund",
         }),
       ],
@@ -250,7 +275,7 @@ export class FundContract {
   /** Deposit `amount` base units; mints shares at the current price into the wallet. */
   deposit = async (seed: SeedUtxo, amount: bigint): Promise<BuiltTx> => {
     const fund = await this.require(seed);
-    const minted = sharesFor(amount, fund.assets, fund.shares);
+    const minted = sharesFor(amount, fund.assets + fund.deployed, fund.shares);
     if (minted <= 0n) throw new Error("deposit too small: it would mint 0 shares");
     if (fund.shares === 0n && minted < MIN_FIRST_DEPOSIT) {
       throw new Error("first deposit too small: the fund needs at least 1 unit (1000000 base units) to open");
@@ -269,7 +294,12 @@ export class FundContract {
   /** Burn `burn` shares from the wallet and withdraw their part of the fund. */
   withdraw = async (seed: SeedUtxo, burn: bigint): Promise<BuiltTx> => {
     const fund = await this.require(seed);
-    const payout = payoutFor(burn, fund.assets, fund.shares);
+    const payout = payoutFor(burn, fund.assets + fund.deployed, fund.shares);
+    if (payout > fund.assets) {
+      throw new Error(
+        `withdraw of ${payout} exceeds the fund's cash (${fund.assets}); the rest is deployed in homes. Burn fewer shares or wait for rent, completions or sales.`,
+      );
+    }
     const parts = updateParts(
       fund,
       this.payAsset,
@@ -280,6 +310,76 @@ export class FundContract {
     );
     return this.builder.build(parts, { payer: this.wallet });
   };
+
+  /**
+   * A defaulted home of `lease` (its script hash) was sold: `proceeds` base
+   * units enter the fund's cash from the wallet and the position closes. Sold
+   * below cost, the share price drops here. `signers` are the manager key
+   * hashes that will sign (at least `threshold`). Fails while paused.
+   */
+  settle = async (seed: SeedUtxo, lease: string, proceeds: bigint, signers: string[]): Promise<BuiltTx> => {
+    const fund = await this.require(seed);
+    if (!fund.positions.some(([key]) => key === lease)) throw new Error(`The fund has no position for lease ${lease}`);
+    if (proceeds < 0n) throw new Error("proceeds must be >= 0");
+    const parts = settleParts(
+      fund,
+      this.payAsset,
+      lease,
+      proceeds,
+      requireManagers(signers, this.managers, this.threshold),
+      await this.coinsPerUtxoSize(),
+      await this.settingsUtxo(),
+    );
+    return this.builder.build(parts, { payer: this.wallet });
+  };
+}
+
+/** The signer key hashes that count, checked against `managers` and `threshold`. Pure. */
+export function requireManagers(signers: string[], managers: string[], threshold: number): string[] {
+  const counted = [...new Set(signers)].filter((k) => managers.includes(k));
+  if (counted.length < threshold) {
+    throw new Error(`${threshold} of the fund's ${managers.length} managers must sign; got ${counted.length}`);
+  }
+  return counted;
+}
+
+/** Parts of a Settle: cash grows by `proceeds`, the position of `lease` closes. Pure. */
+export function settleParts(
+  fund: FundState,
+  payAsset: PayAsset,
+  lease: string,
+  proceeds: bigint,
+  signers: string[],
+  coinsPerUtxoSize: number,
+  settingsUtxo: UTxO,
+) {
+  const { state, scripts, shares, positions } = fund;
+  const unit = payUnit(payAsset);
+  const assetsOut = fund.assets + proceeds;
+  const statePart = (lovelace: bigint) =>
+    output({
+      address: scripts.address,
+      value: { lovelace, [scripts.fundUnit]: 1n, ...(unit === "lovelace" ? {} : { [unit]: assetsOut }) },
+      datum: {
+        type: "inline",
+        data: encodeFundDatum({ shares, positions: positions.filter(([key]) => key !== lease) }),
+      },
+      label: "fund",
+    });
+  const lovelaceIn = quantityOf(state, "lovelace");
+  const lovelace =
+    unit === "lovelace" ? assetsOut : maxOf(lovelaceIn, minCoin(statePart(lovelaceIn), { coinsPerUtxoSize }));
+  return [
+    spend.plutus({
+      utxo: state,
+      script: { code: scripts.script, version: LANGUAGE_VERSION },
+      redeemer: { data: settleRedeemer(lease) },
+      label: "fundState",
+    }),
+    referenceInput({ utxo: settingsUtxo, label: "settings" }),
+    statePart(lovelace),
+    signers.map((keyHash) => guard.pubKey({ keyHash })),
+  ];
 }
 
 function maxOf(a: bigint, b: bigint): bigint {

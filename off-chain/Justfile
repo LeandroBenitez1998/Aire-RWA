@@ -61,8 +61,10 @@ redeem txhash: _install
 # and exit also need the resident to sign (RESIDENT_MNEMONIC, or pass the
 # operator's own address as the resident). period-ms is the time between
 # installments (default 30 days). Prints the seed that names the lease.
-lease-open resident treasury installment bps target period="": _install
-    npx tsx src/cli.ts lease-open {{resident}} {{treasury}} {{installment}} {{bps}} {{target}} {{period}}
+# With principal and seller, the treasury fund pays the seller in the same tx
+# (Deploy): set FUND_SEED, FUND_MANAGERS, FUND_THRESHOLD and MANAGER_MNEMONICS.
+lease-open resident treasury installment bps target period="" principal="" seller="": _install
+    npx tsx src/cli.ts lease-open {{resident}} {{treasury}} {{installment}} {{bps}} {{target}} {{period}} {{principal}} {{seller}}
 
 # Pay one installment: rent to the treasury, equity share into escrow. Fails while paused.
 lease-pay seed: _install
@@ -99,6 +101,11 @@ fund-deposit seed amount: _install
 fund-withdraw seed shares: _install
     npx tsx src/cli.ts fund-withdraw {{seed}} {{shares}}
 
-# Show assets, shares, value per share and the investor's holding.
+# Show cash, deployed positions, shares, value per share and the investor's holding.
 fund-status seed: _install
     npx tsx src/cli.ts fund-status {{seed}}
+
+# A defaulted home was sold: <proceeds> enter the fund's cash from MNEMONIC's
+# wallet and the position of <lease-hash> closes. MANAGER_MNEMONICS sign.
+fund-settle seed lease-hash proceeds: _install
+    npx tsx src/cli.ts fund-settle {{seed}} {{lease-hash}} {{proceeds}}
