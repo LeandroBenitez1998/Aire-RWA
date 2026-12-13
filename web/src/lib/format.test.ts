@@ -65,3 +65,22 @@ test("parseTusdm reads a typed amount as base units, comma or dot", () => {
 test("parseTusdm rejects empty, negative, zero and over-precise amounts", () => {
   for (const bad of ["", "abc", "-1", "0", "1,2345678", "1e3"]) assert.equal(parseTusdm(bad), null, bad);
 });
+
+test("friendlyError explains missing funds and a declined signature", () => {
+  const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
+  assert.equal(
+    friendlyError(coded("INSUFFICIENT_FUNDS", "need 1000000 of tUSDM")),
+    "No te alcanza el saldo: necesitás más tUSDM, o tADA para las comisiones de red.",
+  );
+  assert.equal(
+    friendlyError(coded("SIGN_DECLINED", "user declined")),
+    "Cancelaste la firma en Lace: no se envió nada.",
+  );
+  assert.equal(
+    friendlyError(coded("INSUFFICIENT_COLLATERAL", "collateral short")),
+    "Configurá el colateral en Lace (Configuración → Colateral) y probá de nuevo.",
+  );
+  // CIP-30 wallets reject with a plain object, not an Error.
+  assert.equal(friendlyError({ code: 2, info: "user declined to sign tx" }), "Cancelaste la firma en Lace: no se envió nada.");
+  assert.equal(friendlyError({ code: -1, info: "Something odd" }), "Something odd");
+});

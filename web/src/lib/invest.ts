@@ -1,6 +1,7 @@
 // Pure rules for the "Invertir" flow on the property cards. No chain access, so it is unit-tested.
 
 import { payoutFor, requireSigner, sharesFor } from "aire-off-chain";
+import { formatTusdm } from "./format.ts";
 
 /** What `held` shares are worth today; 0 for a wallet that holds none (payoutFor throws on 0). */
 export function holdingValue(held: bigint, assets: bigint, shares: bigint): bigint {
@@ -58,7 +59,7 @@ export function checkInvestment(i: {
   /** Pilot whose tenant this wallet is (see tenantOf); a tenant does not invest in the fund. */
   tenantOf?: string | null;
 }): InvestCheck {
-  const warning = i.ada < LOW_ADA ? "Tenés poco tADA: las comisiones de red pueden no alcanzar." : null;
+  const warning = lowAdaWarning(i.ada);
   if (i.tenantOf) {
     return {
       ok: false,
@@ -120,4 +121,21 @@ export function tenantOf(address: string, leases: { name: string; resident: stri
     }
   }
   return null;
+}
+
+function lowAdaWarning(ada: bigint): string | null {
+  return ada < LOW_ADA ? "Tenés poco tADA: las comisiones de red pueden no alcanzar." : null;
+}
+
+/** Whether the tenant's wallet covers the next installment, checked before Lace is asked to sign. */
+export function checkPayment(i: { tusdm: bigint; ada: bigint; installment: bigint }): InvestCheck {
+  const warning = lowAdaWarning(i.ada);
+  if (i.tusdm < i.installment) {
+    return {
+      ok: false,
+      message: `No te alcanza para la cuota: tenés ${formatTusdm(i.tusdm)} y la cuota es ${formatTusdm(i.installment)}.`,
+      warning,
+    };
+  }
+  return { ok: true, message: null, warning };
 }

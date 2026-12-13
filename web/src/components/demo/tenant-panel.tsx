@@ -10,8 +10,10 @@ import {
   connectTenant,
   exitLease,
   payInstallment,
+  walletBalances,
   type LeaseView,
 } from "@/lib/lease-client";
+import { checkPayment } from "@/lib/invest";
 import type { LeaseState } from "@/components/demo/demo-app";
 import { toast } from "@/components/liquid-glass/glass-toast";
 
@@ -39,6 +41,13 @@ export function TenantPanel({
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
+  // The wallet's balances, re-read after each operation, so Pay is checked before Lace signs.
+  const [balances, setBalances] = useState<{ tusdm: bigint; ada: bigint } | null>(null);
+  useEffect(() => {
+    if (!tenant) return;
+    walletBalances(tenant).then(setBalances, () => setBalances(null));
+  }, [tenant, view?.paid]);
+  const payCheck = balances && view ? checkPayment({ ...balances, installment: view.installment }) : null;
 
   async function run(label: string, action: (t: Tenant) => Promise<string>) {
     if (!tenant) return;
@@ -143,7 +152,10 @@ export function TenantPanel({
           <Button onClick={connect}>Conectar Lace</Button>
         ) : (
           <>
-            <Button disabled={busy !== null} onClick={() => run("pay", (t) => payInstallment(t.lease, t.wallet))}>
+            <Button
+              disabled={busy !== null || payCheck?.ok === false}
+              onClick={() => run("pay", (t) => payInstallment(t.lease, t.wallet))}
+            >
               {busy === "pay" ? "Pagando…" : "Pagar cuota"}
             </Button>
             <Button
@@ -156,6 +168,9 @@ export function TenantPanel({
           </>
         )}
       </div>
+
+      {payCheck?.message && <p className="mt-3 text-sm text-red-700">{payCheck.message}</p>}
+      {payCheck?.warning && <p className="mt-3 text-sm text-amber-700">{payCheck.warning}</p>}
 
       {tenant && (
         <p className="mt-4 font-mono text-xs text-muted-foreground">

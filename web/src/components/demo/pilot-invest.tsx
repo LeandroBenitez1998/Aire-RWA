@@ -7,7 +7,7 @@ import { sharePrice } from "@/lib/demo-model";
 import {
   connectInvestor,
   depositToFund,
-  investorBalances,
+  walletBalances,
   readFund,
   sharesHeld,
   withdrawFromFund,
@@ -75,7 +75,7 @@ export function PilotInvest({
   const [txHash, setTxHash] = useState<string | null>(null);
 
   const loadBalances = useCallback(async (who: Investor, current: FundView | null | undefined) => {
-    const { tusdm, ada } = await investorBalances(who);
+    const { tusdm, ada } = await walletBalances(who);
     const shares = current ? await sharesHeld(who, current.shareUnit) : 0n;
     setBalances({ tusdm, ada, shares });
   }, []);

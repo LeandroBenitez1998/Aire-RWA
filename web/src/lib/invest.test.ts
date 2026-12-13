@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkInvestment, financingStatus, holdingValue, LOW_ADA, mintPreview, tenantOf, yieldSources } from "./invest.ts";
+import { checkInvestment, checkPayment, financingStatus, holdingValue, LOW_ADA, mintPreview, tenantOf, yieldSources } from "./invest.ts";
 
 const FUND = "addr_test1fund";
 const open = { treasury: FUND, equity: 250_000n, target: 6_000_000n };
@@ -109,4 +109,25 @@ test("a tenant's wallet cannot invest, whatever the amount and balance", () => {
   assert.equal(r.ok, false);
   assert.match(r.message ?? "", /inquilino de Piloto 1/);
   assert.equal(checkInvestment({ ...base, tenantOf: null }).ok, true);
+});
+
+test("checkPayment blocks an installment the tenant cannot cover", () => {
+  assert.deepEqual(checkPayment({ tusdm: 500_000n, ada: 5_000_000n, installment: 1_000_000n }), {
+    ok: false,
+    message: "No te alcanza para la cuota: tenés 0,50 tUSDM y la cuota es 1,00 tUSDM.",
+    warning: null,
+  });
+});
+
+test("checkPayment allows a covered installment and warns on low tADA", () => {
+  assert.deepEqual(checkPayment({ tusdm: 1_000_000n, ada: 5_000_000n, installment: 1_000_000n }), {
+    ok: true,
+    message: null,
+    warning: null,
+  });
+  assert.deepEqual(checkPayment({ tusdm: 3_000_000n, ada: 1_000_000n, installment: 1_000_000n }), {
+    ok: true,
+    message: null,
+    warning: "Tenés poco tADA: las comisiones de red pueden no alcanzar.",
+  });
 });
