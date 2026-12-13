@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkInvestment, financingStatus, holdingValue, LOW_ADA, mintPreview, yieldSources } from "./invest.ts";
+import { checkInvestment, financingStatus, holdingValue, LOW_ADA, mintPreview, tenantOf, yieldSources } from "./invest.ts";
 
 const FUND = "addr_test1fund";
 const open = { treasury: FUND, equity: 250_000n, target: 6_000_000n };
@@ -92,4 +92,21 @@ test("yieldSources gives no cut to a wallet without shares or while a lease is l
   );
   assert.equal(row.yourCut, 0n);
   assert.equal(yieldSources([{ name: "x", lease: undefined }], FUND, { held: 1n, total: 1n })[0].status, "leyendo");
+});
+
+const RESIDENT = "addr_test1qp7geqhelcswnkf0t4wr988q40uhj2t22v68ngtzsk78qeqp5zcy4uvcpwn69873tkgll85clq6kurtlukfe6c3j0mrqu40cug";
+const OTHER = "addr_test1qq7zgr9dxpq4seq9rv4lawkw3k7t3a6k0mjdu76m0vcvuhccx98nut24tzga0vhf4ftf35v90nghrdjj99xnphfyeflsf0sp8g";
+
+test("the tenant's wallet is recognized by its payment key", () => {
+  const leases = [{ name: "Piloto 1", resident: RESIDENT }];
+  assert.equal(tenantOf(RESIDENT, leases), "Piloto 1");
+  assert.equal(tenantOf(OTHER, leases), null);
+  assert.equal(tenantOf(OTHER, []), null);
+});
+
+test("a tenant's wallet cannot invest, whatever the amount and balance", () => {
+  const r = checkInvestment({ ...base, tenantOf: "Piloto 1" });
+  assert.equal(r.ok, false);
+  assert.match(r.message ?? "", /inquilino de Piloto 1/);
+  assert.equal(checkInvestment({ ...base, tenantOf: null }).ok, true);
 });

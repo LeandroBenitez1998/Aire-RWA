@@ -140,6 +140,12 @@ export function PropertiesPanel({ onTx }: { onTx?: (hash: string) => void }) {
     }
   }, []);
 
+  // Residents of the open leases: their wallets do not invest in the fund that finances their home.
+  const tenants = PILOTS.flatMap((p) => {
+    const l = leases[p.id];
+    return typeof l === "object" && l !== null ? [{ name: p.name, resident: l.resident }] : [];
+  });
+
   return (
     <div className="space-y-4">
       <LiquidGlassHelixCarousel
@@ -157,7 +163,9 @@ export function PropertiesPanel({ onTx }: { onTx?: (hash: string) => void }) {
           overlay: (() => {
             const lease = leases[p.id];
             if (investing !== p.id || typeof lease !== "object" || lease === null) return undefined;
-            return <PilotInvest pilot={p} lease={lease} onClose={() => setInvesting(null)} onTx={onTx} />;
+            return (
+              <PilotInvest pilot={p} lease={lease} tenants={tenants} onClose={() => setInvesting(null)} onTx={onTx} />
+            );
           })(),
         }))}
         title="Propiedades piloto"
