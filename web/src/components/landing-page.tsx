@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, ExternalLink, LineChart, Lock, PauseCircle, ShieldCheck } from "lucide-react";
+import { ArrowRight, ChevronDown, ExternalLink, LineChart, Lock, PauseCircle, ShieldCheck } from "lucide-react";
 import { CloudShader } from "@/components/ui/cloud-shader";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -145,6 +145,30 @@ export function LandingPage() {
       </section>
 
       <TokenizationComparison />
+
+      <section id="faq" className="scroll-mt-24 bg-[#f3f8fd] py-24">
+        <div className="mx-auto max-w-6xl px-6">
+          <p className="text-sm font-medium tracking-wide text-[#2f6aa8] uppercase">
+            {copy.faq.eyebrow}
+          </p>
+          <h2 className="mt-3 text-3xl font-semibold tracking-tight">{copy.faq.title}</h2>
+          <p className="mt-3 max-w-2xl text-muted-foreground">{copy.faq.lead}</p>
+          <div className="mt-10 grid gap-4">
+            {copy.faq.items.map(({ question, answer }) => (
+              <details key={question} className="group rounded-2xl border bg-white">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 font-medium [&::-webkit-details-marker]:hidden">
+                  <span>{question}</span>
+                  <ChevronDown
+                    className="size-5 shrink-0 text-[#2f6aa8] transition-transform duration-200 group-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <p className="px-6 pb-6 text-sm leading-relaxed text-muted-foreground">{answer}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
 
       <section className="mx-auto max-w-6xl px-6 py-24">
         <div className="rounded-3xl bg-[#0b2547] p-10 text-white">

@@ -34,6 +34,7 @@ export type LandingCopy = {
     whyExists: string;
     whyExistsMobile: string;
     demoVideos: string;
+    faq: string;
     cta: string;
   };
   hero: {
@@ -88,6 +89,12 @@ export type LandingCopy = {
     demoCta: string;
     codeCta: string;
   };
+  faq: {
+    eyebrow: string;
+    title: string;
+    lead: string;
+    items: { question: string; answer: string }[];
+  };
   legal: string[];
   footer: {
     navAriaLabel: string;
@@ -139,6 +146,7 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
       whyExists: "Por qué existe",
       whyExistsMobile: "Por qué existe Aire",
       demoVideos: "Videos guía",
+      faq: "FAQ",
       cta: "Invertir en la demo",
     },
     hero: {
@@ -338,6 +346,53 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
       demoCta: "Invertir en la demo",
       codeCta: "Ver el código",
     },
+    faq: {
+      eyebrow: "Preguntas frecuentes",
+      title: "Sobre el producto",
+      lead: "Cómo funciona el fondo, el alquiler con opción a compra y las reglas que hace cumplir Cardano.",
+      items: [
+        {
+          question: "¿De dónde sale el rendimiento para el inversor?",
+          answer:
+            "De la renta que pagan los inquilinos en stablecoin (tUSDM en preprod). Cada cuota se divide automáticamente según los términos del contrato: una parte entra directo a la caja del fondo como alquiler (75% en el piloto) y hace subir el valor de cada cuotaparte; el resto (25%) queda bloqueado en escrow como ahorro del inquilino. No existen emisiones de tokens ni rendimientos garantizados.",
+        },
+        {
+          question: "¿Cómo se calcula el precio de entrada y salida de una cuotaparte?",
+          answer:
+            "El validador del fondo calcula el valor justo en cadena: (caja disponible + capital invertido en viviendas activas) dividido por el total de cuotapartes emitidas. Tanto al depositar como al retirar se aplica ese valor, con redondeo a favor del fondo para evitar dilución entre inversores.",
+        },
+        {
+          question: "¿Cuándo puede retirar su dinero un inversor?",
+          answer:
+            "En cualquier momento que exista liquidez disponible en la caja del fondo, quemando sus cuotapartes. El capital que ya fue asignado a una vivienda vuelve a la caja del fondo a medida que ingresan los alquileres mensuales, cuando el inquilino completa su ahorro y escritura, o cuando se vende una propiedad tras un incumplimiento.",
+        },
+        {
+          question: "¿Qué ocurre si el inquilino deja de pagar o decide irse antes?",
+          answer:
+            "Tanto si el inquilino sale voluntariamente como si el operador cierra el contrato por mora después del vencimiento, el validador devuelve el 100% del ahorro acumulado en el escrow a la wallet del inquilino: ni el operador ni los inversores pueden retenerlo. La vivienda sigue bajo el fideicomiso del fondo, aunque la restitución física del inmueble ocurre fuera de la cadena.",
+        },
+        {
+          question: "¿Tener cuotapartes implica ser dueño directo de una fracción de la casa?",
+          answer:
+            "No. La cuotaparte representa un derecho económico sobre el Fondo Aire respaldado por un fideicomiso y una escritura ante escribano fuera de la cadena, no la titularidad fraccionada en el Registro de la Propiedad. Aire tokeniza el flujo contractual de cuotas y el ahorro, no el título inmobiliario.",
+        },
+        {
+          question: "¿Quién controla el dinero del fondo y del escrow?",
+          answer:
+            "Nadie puede mover los fondos de forma unilateral. El capital del fondo solo puede salir hacia la dirección del vendedor al abrir un contrato de alquiler, exigiendo la firma simultánea de múltiples administradores configurados en el contrato. El ahorro del inquilino permanece custodiado exclusivamente por el script de Cardano.",
+        },
+        {
+          question: "¿Para qué sirve la pausa de emergencia y puede dejar atrapado al inquilino?",
+          answer:
+            "Permite que los administradores activen un interruptor de pausa (Contracts Library) para frenar nuevos depósitos, retiros y pagos de cuotas ante un incidente técnico o de seguridad. Aun con el protocolo en pausa, la salida anticipada del inquilino y el cierre por mora siguen habilitados para que nadie quede bloqueado.",
+        },
+        {
+          question: "¿Qué parte corre en Cardano y qué parte ocurre fuera de la cadena?",
+          answer:
+            "En cadena corren la emisión y precio de cuotapartes, los pagos multifirma al vendedor, la división de cada cuota entre renta y escrow, los tokens de ahorro, la pausa de emergencia y las reglas de cierre. Fuera de la cadena quedan la selección de inmuebles y residentes, el fideicomiso, la entrega de llaves, la escritura ante escribano y los procesos legales de desalojo.",
+        },
+      ],
+    },
     legal: [
       "La participación representa un derecho económico registrado frente a un fideicomiso, no la titularidad directa del inmueble. No se garantizan rendimientos ni plazos de adjudicación.",
       "La escritura y el valor de la propiedad se gestionan fuera de la cadena. El contrato no maneja mora ni desalojo. Prototipo en Cardano preprod: no usa dinero real.",
@@ -353,6 +408,7 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
             { label: "Garantías", href: "/#garantias" },
             { label: "Demo en preprod", href: "/demo" },
             { label: "Videos guía", href: "/demo-videos" },
+            { label: "FAQ", href: "/#faq" },
           ],
         },
         {
@@ -414,6 +470,7 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
       whyExists: "Why it exists",
       whyExistsMobile: "Why Aire exists",
       demoVideos: "Demo videos",
+      faq: "FAQ",
       cta: "Invest in the demo",
     },
     hero: {
@@ -613,6 +670,53 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
       demoCta: "Invest in the demo",
       codeCta: "View the code",
     },
+    faq: {
+      eyebrow: "Frequently asked questions",
+      title: "About the product",
+      lead: "How the fund, rent-to-own leases, and Cardano smart-contract rules work together.",
+      items: [
+        {
+          question: "Where does investor yield come from?",
+          answer:
+            "From rent paid by tenants in stablecoin (tUSDM on preprod). Each monthly installment is split automatically by the contract terms: part enters the fund's cash as rent (75% in the pilot), lifting the value per share, while the rest (25%) stays locked in escrow as tenant savings. There are no inflationary token emissions or guaranteed yields.",
+        },
+        {
+          question: "How are fund shares priced on deposit and withdrawal?",
+          answer:
+            "The fund validator enforces fair-value pricing on-chain: (available cash + capital deployed in active homes) divided by total minted shares. Both deposits and withdrawals settle at this price, with rounding favoring the fund so late entrants cannot dilute existing holders.",
+        },
+        {
+          question: "Can investors withdraw their funds whenever they want?",
+          answer:
+            "Yes, by burning shares against the fund's available cash. Capital already deployed into homes returns to cash over time through monthly rent, tenant completion buyouts, or property proceeds after a default sale.",
+        },
+        {
+          question: "What happens if a tenant stops paying or leaves early?",
+          answer:
+            "On either voluntary Exit or operator-triggered Default after the due date, the validator returns 100% of the accumulated escrow savings to the tenant's wallet—neither the operator nor investors can keep them. The home remains in the fund's off-chain trust; physical repossession happens off-chain.",
+        },
+        {
+          question: "Does holding shares mean direct fractional ownership of a house?",
+          answer:
+            "No. Shares represent an economic right in the Aire Fund backed by an off-chain trust and notary deed, not fractional title on the land registry. Aire tokenizes the contractual payment flow and escrow commitment rather than splitting property deeds.",
+        },
+        {
+          question: "Who controls the fund's cash and the tenant's escrow?",
+          answer:
+            "No party can move funds unilaterally. Fund cash can only leave to pay a verified home seller when opening a lease, requiring simultaneous signatures from the configured threshold of managers. Tenant savings remain locked inside the Cardano escrow script, never in operator custody.",
+        },
+        {
+          question: "What is the emergency pause for, and can it trap a tenant?",
+          answer:
+            "It lets protocol admins flip an on-chain pause switch (via Contracts Library) to halt new deposits, withdrawals, and installment payments during an incident. Even while paused, tenant Exit and overdue Default remain enabled so no tenant is ever locked in.",
+        },
+        {
+          question: "What runs on-chain vs. off-chain?",
+          answer:
+            "On-chain: share pricing and mint/burn, multi-sig deployment to sellers, installment splitting, equity tokens, emergency pause, and closing rules. Off-chain: property and tenant vetting, the legal trust, keys, notary deed transfer, and physical eviction or repossession.",
+        },
+      ],
+    },
     legal: [
       "Participation represents an economic right recorded against a trust, not direct legal title to the property. Neither returns nor closing timelines are guaranteed.",
       "Deed transfer and property valuation occur off-chain. The contract does not handle default enforcement or eviction. Cardano preprod prototype: uses no real money.",
@@ -628,6 +732,7 @@ export const LANDING_COPY: Record<Locale, LandingCopy> = {
             { label: "Guarantees", href: "/#garantias" },
             { label: "Preprod demo", href: "/demo" },
             { label: "Demo videos", href: "/demo-videos" },
+            { label: "FAQ", href: "/#faq" },
           ],
         },
         {
