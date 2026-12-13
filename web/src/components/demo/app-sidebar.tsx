@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, type LucideIcon } from "lucide-react";
 import type { Role } from "@/lib/demo-model";
 import { cn } from "@/lib/utils";
+import { WalletChip } from "@/components/demo/wallet-chip";
 
 export interface NavSection {
   id: string;
@@ -44,9 +45,13 @@ export function AppSidebar({ role, sections, active, onSectionChange }: AppSideb
         ))}
       </nav>
 
+      <div className="md:mt-auto">
+        <WalletChip />
+      </div>
+
       <Link
         href={role === "inversor" ? "/inquilino" : "/demo"}
-        className="rounded-md px-3 py-2 text-xs text-white/70 underline-offset-4 hover:text-white hover:underline md:mt-auto"
+        className="rounded-md px-3 py-2 text-xs text-white/70 underline-offset-4 hover:text-white hover:underline"
       >
         {role === "inversor" ? "¿Sos inquilino? Entrá a tu contrato" : "¿Sos inversor? Mirá las propiedades"}
       </Link>

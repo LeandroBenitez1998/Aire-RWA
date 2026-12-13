@@ -87,6 +87,11 @@ async function enableLace(walletId?: string): Promise<BrowserWallet> {
   return BrowserWallet.enable(id);
 }
 
+/** Asks Lace for access and returns the address it pays from; the panels reuse this grant. */
+export async function connectWallet(): Promise<string> {
+  return (await enableLace()).getChangeAddress();
+}
+
 export async function connectTenant(
   walletId?: string,
 ): Promise<{ wallet: BrowserWallet; lease: LeaseContract; address: string }> {

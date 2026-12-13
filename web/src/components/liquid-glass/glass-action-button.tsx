@@ -313,9 +313,11 @@ export function GlassActionButton({
       <style href="liquid-glass-letters" precedence="default">
         {LETTERS_CSS}
       </style>
-      {/* The label's box is 16px larger than the text on every side and fades out over its outer
+      {/* boxSizing is inline: host pages that reset `* { box-sizing: border-box }` would otherwise
+          eat the 16px padding out of the measured width and clip the label.
+          The label's box is 16px larger than the text on every side and fades out over its outer
           8px: a letter's blur has room, and is never cut off at a hard edge. */}
-      <span aria-hidden className={`relative -m-4 box-content inline-flex overflow-hidden p-4 transition-[width] ${ease}`} style={{ width: labelWidth, ...LABEL_MASK, ...BEND }}>
+      <span aria-hidden className={`relative -m-4 box-content inline-flex overflow-hidden p-4 transition-[width] ${ease}`} style={{ width: labelWidth, boxSizing: 'content-box', ...LABEL_MASK, ...BEND }}>
         <span ref={sizer} className="invisible absolute">
           {label}
         </span>

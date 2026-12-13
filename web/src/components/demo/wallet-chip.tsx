@@ -1,0 +1,46 @@
+"use client";
+
+import { useState } from "react";
+import { Wallet } from "lucide-react";
+import { toast } from "@/components/liquid-glass/glass-toast";
+import { connectWallet } from "@/lib/lease-client";
+import { friendlyError, shortAddress } from "@/lib/format";
+
+// Always-visible wallet access in the sidebar. Lace remembers the grant, so the panels that
+// sign (invest, pay) connect without asking again.
+export function WalletChip() {
+  const [address, setAddress] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function connect() {
+    setBusy(true);
+    try {
+      setAddress(await connectWallet());
+    } catch (err) {
+      toast.error("No se pudo conectar con Lace", { description: friendlyError(err), duration: 8000 });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (address) {
+    return (
+      <p className="flex items-center gap-2 rounded-md bg-white/10 px-3 py-2 text-xs" title={address}>
+        <span aria-hidden="true" className="size-2 rounded-full bg-emerald-400" />
+        <span className="sr-only">Wallet conectada:</span>
+        <span className="font-mono">{shortAddress(address)}</span>
+      </p>
+    );
+  }
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => void connect()}
+      className="flex items-center justify-center gap-2 rounded-md border border-white/30 px-3 py-2 text-sm font-medium hover:bg-white/10 disabled:opacity-60"
+    >
+      <Wallet className="size-4" aria-hidden="true" />
+      {busy ? "Confirmá en Lace…" : "Conectar Lace"}
+    </button>
+  );
+}
