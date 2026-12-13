@@ -1,25 +1,30 @@
-# Aire — rent-to-own on Cardano
+# Aire — Access Investment Real Estate, on Cardano
 
 **Live demo:** https://aire-rwa.vercel.app (Cardano preprod, payments in tUSDM)
 
 ## What Aire is
 
-Aire is a neutral third party between a home **owner** who wants to sell and a
-**buyer** who cannot pay the full price up front. In Argentina most buyers
-cannot get a mortgage, and many owners already offer to finance the sale
-themselves, but the deal rarely closes: the buyer is short 10–20% of the price,
-there is no trusted way to collect installments, and the buyer fears the owner
-will keep the money.
+**Aire** stands for **Access Investment Real Estate**: a tokenized real estate
+fund that lets anyone invest in housing with a small ticket and earn rent in
+dollars, with every rule enforced by Cardano smart contracts.
 
-Aire turns that deal into a **rent-to-own lease** enforced by a Cardano smart
-contract. The buyer moves in as a tenant and pays one monthly installment in a
-stablecoin. The contract splits every installment:
+- **Investors** deposit a stablecoin and receive fund **shares**. Entry and
+  exit are priced at fair value: (cash + capital in homes) / shares.
+- **The fund** pays the seller of a home, only with several managers'
+  signatures and only to that seller. The home is held off chain by the fund's
+  trust.
+- **Residents** live in the home and pay a monthly installment in a
+  stablecoin. Each installment is split by the contract:
+  - **Rent** goes straight into the fund, so the value per share rises.
+  - **Savings** stay locked in an **escrow** as the resident's commitment to
+    buy the home later. The resident receives equity tokens that count every
+    unit saved.
 
-- **Rent** goes to the owner's treasury. In Aire that treasury is a pooled
-  **investor fund**, so the rent becomes investor yield.
-- **Savings** (the equity share) stay locked in an **escrow** that nobody but
-  the contract can move. The tenant receives equity tokens that count every
-  unit saved.
+Why this market: in Argentina most buyers cannot get a mortgage, and many
+sales fall through because the buyer is short 10–20% of the price. Aire brings
+the capital, the resident is a steady payer who wants to own, and the
+investor earns rent backed by a real home. Under the hood each home is a
+lease-to-own contract ([`spec/rent-to-own.md`](spec/rent-to-own.md)).
 
 Every lease ends in one of three ways, and the contract fixes where the savings
 go in each case:
@@ -30,16 +35,16 @@ go in each case:
 | **Exit**: the tenant leaves early | tenant alone, even while the protocol is paused | back to the tenant |
 | **Default**: an installment is overdue | operator, only after the due date | back to the tenant |
 
-The tenant's savings can never be kept by the owner, the operator or the
-investors.
+If the resident leaves or defaults, their savings go back to them: neither
+the operator nor the investors can keep them.
 
 ## Actors
 
 | Actor | What they do | What they sign |
 |---|---|---|
+| **Investor** | Deposits stablecoin into the fund and receives `share` tokens; burns shares to withdraw | Deposit, Withdraw |
 | **Tenant** (resident, future buyer) | Pays installments from a CIP-30 wallet (Lace); Pay needs no signature, so anyone may pay on the tenant's behalf | Open, Complete, Exit |
 | **Operator** (Aire) | Originates the lease, screens the tenant, runs the deed transfer off chain | Open, Complete, Default |
-| **Investor** | Deposits stablecoin into the fund and receives `share` tokens; burns shares to withdraw | Deposit, Withdraw |
 | **Fund** (script) | Receives every rent payment and every completed escrow | — |
 
 ## Architecture
