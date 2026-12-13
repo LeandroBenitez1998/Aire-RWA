@@ -5,10 +5,18 @@ import { useSyncExternalStore } from "react";
 let connected: string | null = null;
 const listeners = new Set<() => void>();
 
-export function setConnectedAddress(address: string): void {
+export function setConnectedAddress(address: string | null): void {
   if (address === connected) return;
   connected = address;
   for (const notify of listeners) notify();
+}
+
+export function clearConnectedAddress(): void {
+  setConnectedAddress(null);
+}
+
+export function getConnectedAddress(): string | null {
+  return connected;
 }
 
 function subscribe(notify: () => void): () => void {
@@ -17,5 +25,5 @@ function subscribe(notify: () => void): () => void {
 }
 
 export function useConnectedAddress(): string | null {
-  return useSyncExternalStore(subscribe, () => connected, () => null);
+  return useSyncExternalStore(subscribe, getConnectedAddress, () => null);
 }
