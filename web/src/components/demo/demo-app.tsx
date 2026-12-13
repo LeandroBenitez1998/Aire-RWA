@@ -111,6 +111,17 @@ export function DemoApp({ role }: { role: Role }) {
     }
   }, [loadTimeline]);
 
+  // Commits a confirmed tenant payment synchronously inside the button's sweep view transition.
+  const handlePaid = useCallback(
+    (next: LeaseView) => {
+      setView(next);
+      setLoadError(null);
+      setPulse((p) => p + 1);
+      void loadTimeline();
+    },
+    [loadTimeline],
+  );
+
   useEffect(() => {
     readLease()
       .then(setView)
@@ -181,7 +192,7 @@ export function DemoApp({ role }: { role: Role }) {
                 view={view}
                 refresh={refresh}
                 onTx={setLastTx}
-                onPaid={() => setPulse((p) => p + 1)}
+                onPaid={handlePaid}
                 onExited={() => setExited(true)}
                 pulse={pulse}
               />
