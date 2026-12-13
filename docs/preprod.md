@@ -188,3 +188,42 @@ After step 3: 17.15 tUSDM against 14.115226 shares, value per share 1.215.
 | 2 | Installment 1: due moves to 09:24:23 UTC | ok | [60754efb…2acc](https://preprod.cardanoscan.io/transaction/60754efb196d7c74719097c791b7592153975320e7c8f79d8d15f59a085d2acc) |
 | 3 | `lease-default` at 09:09 UTC, before due | **refused** by the builder ("Installment not overdue yet"), never submitted | — |
 | 4 | `lease-default` after due: operator signs, NFT burned, 0.2 tUSDM escrow back to the resident (tagged) | ok | [3cb2b348…0bfb](https://preprod.cardanoscan.io/transaction/3cb2b348f6bcdf9c64de9ac740be4beb1e79882d80e3ce1b6be330b19adf0bfb) |
+
+## Fund Deploy under multisig (2026-12-13)
+
+Fund and lease scripts with Deploy/Settle (`spec/fund.md`). The fund takes
+three manager key hashes and a threshold of 2 as parameters, so its address is
+new. The lease datum has 12 fields (adds `seller` and `principal`), so leases
+from the earlier sections no longer decode with this code.
+
+- Fund seed: `9e327c14a8454f588f07268aaa10d5962b418aefe7cc1b818ed8af9698c52b34#1`
+- Fund address: `addr_test1wplwhqxhr4hf9nmrthuhag45uulkpq4hyu972nht32ypgzs659y7s`
+  (script hash / share policy `7eeb80d71d6e92cf635df97ea2b4e73f6082b7270be54eeb8a88140a`)
+- Managers (`FUND_MANAGERS`, threshold 2):
+  `810f8d64b54b4f1213d6ec0d49c136fbd29504883597bba85b543969`,
+  `5c4d2ee22ff54752d6cfda3a78b5b720708173a6fabd5e8f7f2cfdae`,
+  `65aa9e5880ad50d060e797ec13618572394815c0db6e522bc0e00955`
+- Seller: `addr_test1qq7zgr9dxpq4seq9rv4lawkw3k7t3a6k0mjdu76m0vcvuhccx98nut24tzga0vhf4ftf35v90nghrdjj99xnphfyeflsf0sp8g`
+- Pilot 1 (financed) seed: `bd8f0ec1f1ec89ce8f87cdaab624ef9aefdcb6ceed3a6fca5fd338f644dd14d0#1`
+  (installment 1 tUSDM, 25% equity, target 6 tUSDM, 30-day period, principal 10 tUSDM;
+  escrow `addr_test1wrv6phtqsx552erpv6p42v6544cx9rtjq7qx6cgqtm6vzksqj76g9`,
+  script hash `d9a0dd6081a94564616683553354ad70628d7207806d61005ef4c15a`)
+- Pilot 2 (unfinanced, completed) seed: `2c2e81d095fade1a8029455d3fae19a6a963de821609297b3afe1d67534b6a5f#3`
+  (installment 0.8 tUSDM, 25% equity, target 0.2 tUSDM)
+
+| # | Step | Fund after (cash / deployed / shares) | Transaction |
+|---|------|------|-------------|
+| 1 | Open the fund (managers + threshold as parameters) | 0 / 0 / 0 | [bd8f0ec1…14d0](https://preprod.cardanoscan.io/transaction/bd8f0ec1f1ec89ce8f87cdaab624ef9aefdcb6ceed3a6fca5fd338f644dd14d0) |
+| 2 | Investor deposits 20 tUSDM | 20 / 0 / 20 | [2b19137e…bd65](https://preprod.cardanoscan.io/transaction/2b19137ea79ba0263b34f6ad939344d30d23c79f3a4b9586f3ec8995f1e6bd65) |
+| 3 | Open pilot 1 financed: 2 of 3 managers sign, the fund pays the seller 10 tUSDM and records the position (Deploy) | 10 / 10 / 20 (value per share stays 1.00) | [64d7105e…906f](https://preprod.cardanoscan.io/transaction/64d7105ef8a3c16c985846fa018fba3dbcc0e2b0376c3251b3391c3c794e906f) |
+| 4 | Pilot 1 installment: 0.75 tUSDM rent into the fund state | 10.75 / 10 / 20 | [2c2e81d0…6a5f](https://preprod.cardanoscan.io/transaction/2c2e81d095fade1a8029455d3fae19a6a963de821609297b3afe1d67534b6a5f) |
+| 5 | Open pilot 2 (no principal), treasury = fund | 10.75 / 10 / 20 | [602473b5…131c](https://preprod.cardanoscan.io/transaction/602473b5d19bda3b0240dd17f036294b911f5b0fb5d3b0587850bd476fce131c) |
+| 6 | Pilot 2 installment: 0.6 tUSDM rent | 11.35 / 10 / 20 | [f0fe1431…37ea](https://preprod.cardanoscan.io/transaction/f0fe14316faddd37d891f703743279ee7a85039dcd04e4b96795b91c42c137ea) |
+| 7 | Pilot 2 Complete: 0.2 tUSDM escrow into the fund state | 11.55 / 10 / 20 | [c5da31fa…0074](https://preprod.cardanoscan.io/transaction/c5da31fa4c1afb0b757b0ada9368c97fc67990f02a04326153179ed30fc00074) |
+
+After step 7 `fund-status` reads cash 11.55 + deployed 10 (at cost) against
+20 shares: value per share 1.0775. Pilot 2 is unfinanced on purpose: closing a
+financed position on Complete without sale proceeds lowers the value per share
+(known limit in `spec/fund.md`). The network was forced with
+`CARDANO_NETWORK=preprod` on the command line because the root `.env` held the
+devnet's `preview`.

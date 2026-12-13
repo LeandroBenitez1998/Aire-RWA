@@ -201,18 +201,19 @@ separate investor wallet.
 ### Current scripts (fund reads Settings, rent grows the fund state)
 
 The fund is tokenized: each share is a Cardano native token (policy
-`2d463345494d0b98670e47f9124d08ac74014d93f5f32e7c3328ddeb`, asset name
+`7eeb80d71d6e92cf635df97ea2b4e73f6082b7270be54eeb8a88140a`, asset name
 `share`). It sits in the investor's wallet, can be transferred like any token,
 and burning it returns its part of the fund.
 
 | Script | Address | Script hash / policy id |
 |---|---|---|
-| Fund | `addr_test1wqk5vv69f9xshxr8perljyjdpzk8gq2dj06lxtnuxv5dm6cet68xj` | `2d463345494d0b98670e47f9124d08ac74014d93f5f32e7c3328ddeb` |
-| Lease (treasury = fund) | `addr_test1wpsxvxudp7vj5ud63eqa8efwvn32h7qn2estx5ggrl0400c8n2ahr` | `60661b8d0f992a71ba8e41d3e52e64e2abf8135660b351081fdf57bf` |
+| Fund | `addr_test1wplwhqxhr4hf9nmrthuhag45uulkpq4hyu972nht32ypgzs659y7s` | `7eeb80d71d6e92cf635df97ea2b4e73f6082b7270be54eeb8a88140a` |
+| Lease (treasury = fund, financed) | `addr_test1wrv6phtqsx552erpv6p42v6544cx9rtjq7qx6cgqtm6vzksqj76g9` | `d9a0dd6081a94564616683553354ad70628d7207806d61005ef4c15a` |
 
-- Fund seed: `3cb2b348f6bcdf9c64de9ac740be4beb1e79882d80e3ce1b6be330b19adf0bfb#1`
-- Lease seeds: `6900474cc0d9d1534787e1635fb831d1c7ba578319af9239ea08063f7fcfae1a#1` (completed),
-  `61940c5c9bf325fe85aab9f8c39aed4b36333cf06959b77c16d6fdc83bd06024#1` (open, used by the demo).
+- Fund seed: `9e327c14a8454f588f07268aaa10d5962b418aefe7cc1b818ed8af9698c52b34#1`
+  (managers 2 of 3, see [`docs/preprod.md`](docs/preprod.md))
+- Lease seeds: `bd8f0ec1f1ec89ce8f87cdaab624ef9aefdcb6ceed3a6fca5fd338f644dd14d0#1` (open, financed: the fund paid the seller 10 tUSDM),
+  `2c2e81d095fade1a8029455d3fae19a6a963de821609297b3afe1d67534b6a5f#3` (completed).
   Each lease has its own script address; the table shows the first one.
 - Payment asset: tUSDM (policy `e675b46e4d2242c991a8932a99db3044e80515ae14b4c4ccf6b3f4c9`,
   asset `0014df10745553444d`). The payment-asset policy of tUSDM is not a

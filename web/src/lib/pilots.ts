@@ -30,7 +30,7 @@ export const PILOTS: Pilot[] = [
       { src: "/pilotos/piloto-1/3.jpg", title: "Terraza", alt: "Terraza del edificio al atardecer con vista a la ciudad" },
       { src: "/pilotos/piloto-1/4.jpg", title: "Cochera", alt: "Cochera subterránea con lugares demarcados en amarillo" },
     ],
-    seed: parseSeed("61940c5c9bf325fe85aab9f8c39aed4b36333cf06959b77c16d6fdc83bd06024#1"),
+    seed: parseSeed("bd8f0ec1f1ec89ce8f87cdaab624ef9aefdcb6ceed3a6fca5fd338f644dd14d0#1"),
   },
   {
     id: "piloto-2",
@@ -43,7 +43,7 @@ export const PILOTS: Pilot[] = [
       { src: "/pilotos/piloto-2/2.jpg", title: "Balcón", alt: "Balcón con sillones de mimbre blancos y vista a torres de la ciudad" },
       { src: "/pilotos/piloto-2/3.jpg", title: "Baño", alt: "Baño con ducha de vidrio, vanitory blanco y espejo iluminado" },
     ],
-    seed: parseSeed("6900474cc0d9d1534787e1635fb831d1c7ba578319af9239ea08063f7fcfae1a#1"),
-    completedTx: "9e327c14a8454f588f07268aaa10d5962b418aefe7cc1b818ed8af9698c52b34",
+    seed: parseSeed("2c2e81d095fade1a8029455d3fae19a6a963de821609297b3afe1d67534b6a5f#3"),
+    completedTx: "c5da31fa4c1afb0b757b0ada9368c97fc67990f02a04326153179ed30fc00074",
   },
 ];
