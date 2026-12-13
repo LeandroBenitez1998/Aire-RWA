@@ -76,6 +76,22 @@ solo cubre costos con unas **30 casas activas**, sin contar la originación.
 Aire no pone capital propio: el ingreso escala con las casas, no con el
 balance.
 
+Medido contra el capital administrado, Aire cobra **≈ 1,3% anual** (792 /
+60.000) más **3% de originación**, en el rango de lo que cobran los fondos
+inmobiliarios. Subirlo le quita atractivo al inversor, así que la palanca no
+es el fee sino el volumen:
+
+| Casas | Capital de inversores | ARR de Aire |
+|---|---|---|
+| 30 (equilibrio) | USD 1,8 M | ≈ USD 24.000 |
+| 100 | USD 6 M | ≈ USD 79.000 |
+| 1.000 | USD 60 M | ≈ USD 792.000 + originación |
+
+Frase para el pitch: "Cobramos 1,3% anual sobre lo administrado más 3% de
+originación, en línea con el mercado. El inversor se queda con ~10,7% en USD.
+El negocio escala con el capital que atraemos, y la tokenización en Cardano es
+lo que nos deja juntarlo de miles de microinversores."
+
 Hoy los fees no están en los contratos. Es el siguiente paso, y tiene dónde
 engancharse: el fondo ya registra on-chain el capital invertido (base del fee
 de administración) y el lease ya separa cada cuota en alquiler y ahorro (el
