@@ -169,7 +169,7 @@ export function PropertiesPanel({ onTx }: { onTx?: (hash: string) => void }) {
             );
           })(),
         }))}
-        title="Propiedades piloto"
+        title="Elegí una vivienda"
         loop
         className="overflow-hidden rounded-2xl"
         style={

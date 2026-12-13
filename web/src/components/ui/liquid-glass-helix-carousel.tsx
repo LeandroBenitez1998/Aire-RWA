@@ -146,9 +146,9 @@ export function LiquidGlassHelixCarousel({
     <div ref={table} className="lghelix-deck-scroll" aria-hidden={deck ? true : undefined}>
         <div className="lghelix-deck-table">
           <header className="lghelix-deck-heading">
-            <h1 id={heading}>{title}</h1>
-            <p><span className="lghelix-deck-wheel-hint">Scroll over a deck to explore, or click to play.</span>
-              <span className="lghelix-deck-touch-hint">Swipe a deck to explore, or tap to play.</span></p>
+            <h2 id={heading}>{title}</h2>
+            <p><span className="lghelix-deck-wheel-hint">Deslizá sobre una vivienda para recorrerla, o hacé clic para abrirla.</span>
+              <span className="lghelix-deck-touch-hint">Deslizá una vivienda para recorrerla, o tocala para abrirla.</span></p>
           </header>
           <div className="lghelix-deck-choices" role="group" aria-labelledby={heading}>
             {decks.map((gallery, i) =>
@@ -906,7 +906,7 @@ const deckStyles = `
   padding: clamp(19px, 4cqw, 64px);
 }
 .lghelix-deck-heading { position: sticky; top: clamp(13px, 2.6cqw, 38px); z-index: 1; pointer-events: none; }
-.lghelix-deck-heading h1 { margin: 0; font-size: clamp(23px, 2.7cqw, 46px); font-weight: 500; line-height: 1.05; letter-spacing: -.055em; }
+.lghelix-deck-heading h2 { margin: 0; font-size: clamp(23px, 2.7cqw, 46px); font-weight: 500; line-height: 1.05; letter-spacing: -.055em; }
 .lghelix-deck-heading p { margin: 8px 0 0; color: var(--lghelix-deck-soft); font-size: clamp(13px, 1.1cqw, 17px); }
 .lghelix-deck-touch-hint { display: none; }
 @media (pointer: coarse) {
