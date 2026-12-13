@@ -2,6 +2,7 @@
 
 import { payoutFor, requireSigner, sharesFor } from "aire-off-chain";
 import { formatTusdm } from "./format.ts";
+import type { Locale } from "./locale.ts";
 
 /** What `held` shares are worth today; 0 for a wallet that holds none (payoutFor throws on 0). */
 export function holdingValue(held: bigint, assets: bigint, shares: bigint): bigint {
@@ -21,16 +22,49 @@ export type LeaseInfo = undefined | null | string | { treasury: string; equity: 
 export type Financing = { open: boolean; reason: string | null };
 
 /** A property takes investment only while its lease is open, unmet, and pays its rent into the fund. */
-export function financingStatus(lease: LeaseInfo, fundAddress: string | null): Financing {
-  if (lease === undefined) return { open: false, reason: "Leyendo el contrato en preprod…" };
-  if (typeof lease === "string") return { open: false, reason: "No pudimos leer el contrato de esta propiedad." };
-  if (lease === null) return { open: false, reason: "Financiación cerrada: el contrato ya terminó." };
-  if (fundAddress === null) return { open: false, reason: "El fondo no está configurado." };
+export function financingStatus(
+  lease: LeaseInfo,
+  fundAddress: string | null,
+  locale: Locale = "es",
+): Financing {
+  if (lease === undefined) {
+    return {
+      open: false,
+      reason: locale === "en" ? "Reading contract on preprod…" : "Leyendo el contrato en preprod…",
+    };
+  }
+  if (typeof lease === "string") {
+    return {
+      open: false,
+      reason: locale === "en" ? "Could not read this property's contract." : "No pudimos leer el contrato de esta propiedad.",
+    };
+  }
+  if (lease === null) {
+    return {
+      open: false,
+      reason: locale === "en" ? "Financing closed: this lease has ended." : "Financiación cerrada: el contrato ya terminó.",
+    };
+  }
+  if (fundAddress === null) {
+    return {
+      open: false,
+      reason: locale === "en" ? "The fund is not configured." : "El fondo no está configurado.",
+    };
+  }
   if (lease.treasury !== fundAddress) {
-    return { open: false, reason: "El alquiler de este contrato no se paga al fondo." };
+    return {
+      open: false,
+      reason: locale === "en" ? "Rent from this lease does not go into the fund." : "El alquiler de este contrato no se paga al fondo.",
+    };
   }
   if (lease.equity >= lease.target) {
-    return { open: false, reason: "El inquilino llegó a su meta: esta propiedad ya no necesita financiación." };
+    return {
+      open: false,
+      reason:
+        locale === "en"
+          ? "The tenant reached their target: this property no longer needs financing."
+          : "El inquilino llegó a su meta: esta propiedad ya no necesita financiación.",
+    };
   }
   return { open: true, reason: null };
 }
@@ -51,31 +85,49 @@ export type InvestCheck = {
  * Can this wallet invest this amount? Amounts are base units of tUSDM.
  * `shares` is what the fund would mint for the deposit (0 means it is too small).
  */
-export function checkInvestment(i: {
-  amount: bigint | null;
-  balance: bigint;
-  ada: bigint;
-  shares: bigint;
-  /** Pilot whose tenant this wallet is (see tenantOf); a tenant does not invest in the fund. */
-  tenantOf?: string | null;
-}): InvestCheck {
-  const warning = lowAdaWarning(i.ada);
+export function checkInvestment(
+  i: {
+    amount: bigint | null;
+    balance: bigint;
+    ada: bigint;
+    shares: bigint;
+    /** Pilot whose tenant this wallet is (see tenantOf); a tenant does not invest in the fund. */
+    tenantOf?: string | null;
+  },
+  locale: Locale = "es",
+): InvestCheck {
+  const warning = lowAdaWarning(i.ada, locale);
   if (i.tenantOf) {
     return {
       ok: false,
-      message: `Esta wallet es la del inquilino de ${i.tenantOf}: no puede invertir en el fondo que financia su casa. Conectá la wallet de un inversor.`,
+      message:
+        locale === "en"
+          ? `This wallet belongs to the tenant of ${i.tenantOf}: it cannot invest in the fund financing their home. Connect an investor wallet.`
+          : `Esta wallet es la del inquilino de ${i.tenantOf}: no puede invertir en el fondo que financia su casa. Conectá la wallet de un inversor.`,
       warning: null,
     };
   }
   if (i.balance <= 0n) {
-    return { ok: false, message: "Esta wallet no tiene tUSDM para invertir.", warning };
+    return {
+      ok: false,
+      message: locale === "en" ? "This wallet has no tUSDM to invest." : "Esta wallet no tiene tUSDM para invertir.",
+      warning,
+    };
   }
   if (i.amount === null) return { ok: false, message: null, warning };
   if (i.amount > i.balance) {
-    return { ok: false, message: "No te alcanza: el monto supera tu saldo de tUSDM.", warning };
+    return {
+      ok: false,
+      message: locale === "en" ? "Insufficient funds: amount exceeds your tUSDM balance." : "No te alcanza: el monto supera tu saldo de tUSDM.",
+      warning,
+    };
   }
   if (i.shares <= 0n) {
-    return { ok: false, message: "Monto demasiado chico: no alcanzaría para una cuotaparte.", warning };
+    return {
+      ok: false,
+      message: locale === "en" ? "Amount too small: it wouldn't mint a fund share." : "Monto demasiado chico: no alcanzaría para una cuotaparte.",
+      warning,
+    };
   }
   return { ok: true, message: null, warning };
 }
@@ -123,17 +175,26 @@ export function tenantOf(address: string, leases: { name: string; resident: stri
   return null;
 }
 
-function lowAdaWarning(ada: bigint): string | null {
-  return ada < LOW_ADA ? "Tenés poco tADA: las comisiones de red pueden no alcanzar." : null;
+function lowAdaWarning(ada: bigint, locale: Locale = "es"): string | null {
+  if (ada >= LOW_ADA) return null;
+  return locale === "en"
+    ? "Low tADA balance: network fees may not be covered."
+    : "Tenés poco tADA: las comisiones de red pueden no alcanzar.";
 }
 
 /** Whether the tenant's wallet covers the next installment, checked before Lace is asked to sign. */
-export function checkPayment(i: { tusdm: bigint; ada: bigint; installment: bigint }): InvestCheck {
-  const warning = lowAdaWarning(i.ada);
+export function checkPayment(
+  i: { tusdm: bigint; ada: bigint; installment: bigint },
+  locale: Locale = "es",
+): InvestCheck {
+  const warning = lowAdaWarning(i.ada, locale);
   if (i.tusdm < i.installment) {
     return {
       ok: false,
-      message: `No te alcanza para la cuota: tenés ${formatTusdm(i.tusdm)} y la cuota es ${formatTusdm(i.installment)}.`,
+      message:
+        locale === "en"
+          ? `Insufficient balance for this installment: you hold ${formatTusdm(i.tusdm, locale)} and the installment is ${formatTusdm(i.installment, locale)}.`
+          : `No te alcanza para la cuota: tenés ${formatTusdm(i.tusdm, locale)} y la cuota es ${formatTusdm(i.installment, locale)}.`,
       warning,
     };
   }

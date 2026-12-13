@@ -1,5 +1,6 @@
 import { parseSeed, type SeedUtxo } from "aire-off-chain";
 import type { DeckPhoto } from "@/components/ui/liquid-glass-helix-carousel";
+import type { Locale } from "@/lib/locale";
 
 export type Pilot = {
   id: string;
@@ -47,3 +48,60 @@ export const PILOTS: Pilot[] = [
     completedTx: "c5da31fa4c1afb0b757b0ada9368c97fc67990f02a04326153179ed30fc00074",
   },
 ];
+
+const PILOTS_EN: Record<string, { name: string; zone: string; description: string; photos: { title: string; alt: string }[] }> = {
+  "piloto-1": {
+    name: "Pilot Apt 1",
+    zone: "Caballito",
+    description: "1-bedroom, 45 m², balcony, rooftop terrace & garage",
+    photos: [
+      { title: "Living room & balcony", alt: "Living room with grey sofa and balcony window overlooking the city" },
+      { title: "Bathroom", alt: "Bathroom with glass shower, wooden vanity, and lit mirror" },
+      { title: "Terrace", alt: "Building rooftop terrace at sunset with city view" },
+      { title: "Garage", alt: "Underground garage with yellow-marked parking spaces" },
+    ],
+  },
+  "piloto-2": {
+    name: "Pilot Apt 2",
+    zone: "La Plata",
+    description: "2-bedroom, 62 m², balcony with city view",
+    photos: [
+      { title: "Living room", alt: "Living room with floor-to-ceiling window and sunset city view" },
+      { title: "Balcony", alt: "Balcony with white wicker armchairs overlooking city towers" },
+      { title: "Bathroom", alt: "Bathroom with glass shower, white vanity, and lit mirror" },
+    ],
+  },
+};
+
+export function pilotCopy(
+  pilot: Pilot,
+  locale: Locale = "es",
+): { name: string; zone: string; description: string; photos: DeckPhoto[] } {
+  if (locale !== "en") {
+    return {
+      name: pilot.name,
+      zone: pilot.zone,
+      description: pilot.description,
+      photos: pilot.photos,
+    };
+  }
+  const tr = PILOTS_EN[pilot.id];
+  if (!tr) {
+    return {
+      name: pilot.name,
+      zone: pilot.zone,
+      description: pilot.description,
+      photos: pilot.photos,
+    };
+  }
+  return {
+    name: tr.name,
+    zone: tr.zone,
+    description: tr.description,
+    photos: pilot.photos.map((photo, idx) => ({
+      ...photo,
+      title: tr.photos[idx]?.title ?? photo.title,
+      alt: tr.photos[idx]?.alt ?? photo.alt,
+    })),
+  };
+}

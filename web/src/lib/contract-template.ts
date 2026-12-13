@@ -7,6 +7,8 @@
 // filled in from the lease; the rest stays as a blank for the parties.
 // DRAFT: it must be reviewed by a licensed lawyer before real use.
 
+import type { Locale } from "./locale.ts";
+
 export const BLANK = "____________";
 
 export type ContractTerms = {
@@ -26,10 +28,16 @@ export type ContractTerms = {
 
 export type ContractSection = { id: string; title: string; paragraphs: string[] };
 
-export const CONTRACT_NOTICE =
-  "Borrador de modelo para la demo en Cardano preprod. No es asesoramiento legal: debe revisarlo un abogado matriculado antes de usarse con personas reales. Los montos en tUSDM salen del contrato en la cadena; el resto son espacios en blanco para completar.";
+export function contractNotice(locale: Locale = "es"): string {
+  if (locale === "en") {
+    return "Draft template for the Cardano preprod demo. Not legal advice: must be reviewed by a licensed attorney before real-world use. Amounts in tUSDM come from the on-chain contract; remaining fields stay blank for the parties.";
+  }
+  return "Borrador de modelo para la demo en Cardano preprod. No es asesoramiento legal: debe revisarlo un abogado matriculado antes de usarse con personas reales. Los montos en tUSDM salen del contrato en la cadena; el resto son espacios en blanco para completar.";
+}
 
-export function contractSections(t: ContractTerms = {}): ContractSection[] {
+export const CONTRACT_NOTICE = contractNotice("es");
+
+export function contractSections(t: ContractTerms = {}, locale: Locale = "es"): ContractSection[] {
   const installment = t.installment ?? BLANK;
   const rent = t.rent ?? BLANK;
   const equity = t.equity ?? BLANK;
@@ -39,6 +47,137 @@ export function contractSections(t: ContractTerms = {}): ContractSection[] {
   const escrow = t.escrowAddress ?? BLANK;
   const resident = t.residentAddress ?? BLANK;
   const days = t.periodDays ?? 30;
+
+  if (locale === "en") {
+    return [
+      {
+        id: "partes",
+        title: "FIRST — PARTIES",
+        paragraphs: [
+          `LANDLORD & OPERATOR: ${BLANK}, ID/Tax ID No. ${BLANK}, domiciled at ${BLANK}, acting on their own behalf or as trustee of the trust ${BLANK} holding title to the Property (hereinafter, "the Landlord").`,
+          `TENANT: ${BLANK}, ID No. ${BLANK}, domiciled at ${BLANK} (hereinafter, "the Tenant"). Their Cardano wallet, to which equity tokens are minted, is ${resident}.`,
+        ],
+      },
+      {
+        id: "objeto",
+        title: "SECOND — PURPOSE",
+        paragraphs: [
+          `The Landlord leases to the Tenant the property located at ${BLANK}, Floor ${BLANK}, Apt. ${BLANK}, City of ${BLANK}, Province of ${BLANK} (hereinafter, "the Property"), intended exclusively as residential housing for the Tenant and their household, excluding any commercial, industrial, or paid lodging use.`,
+          `This lease includes an option to purchase the Property under the terms of Clause SIXTH.`,
+        ],
+      },
+      {
+        id: "plazo",
+        title: "THIRD — TERM",
+        paragraphs: [
+          `The lease term is agreed for ${BLANK} (${BLANK}) years, starting on ${BLANK} ${BLANK}, ${BLANK}. The term is freely agreed and may not exceed the statutory maximum of twenty (20) years.`,
+          `This agreement ends earlier if the Tenant exercises the purchase option (Clause SIXTH), exits the lease (Clause SEVENTH), or is declared in default (Clause EIGHTH).`,
+        ],
+      },
+      {
+        id: "cuota",
+        title: "FOURTH — INSTALLMENT, CURRENCY & PAYMENT METHOD",
+        paragraphs: [
+          `The installment is fixed at ${installment} every ${days} calendar days, payable in tUSDM — a dollar-denominated stablecoin — from the Tenant's wallet to the Cardano smart contract identified in Clause FIFTH. Any third party may pay an installment on behalf of the Tenant.`,
+          `Each installment splits automatically without intervention by the parties: (a) ${rent} is rent and is credited to the Landlord's account or the designated fund; (b) ${equity} (${percent} of the installment) is the Tenant's savings and remains locked in escrow in their name.`,
+          `The installment amount is fixed. It is not indexed or adjusted for exchange rates. Any modification requires a new written agreement by both parties and opening a new on-chain contract.`,
+        ],
+      },
+      {
+        id: "escrow",
+        title: "FIFTH — ESCROW & EQUITY PARTICIPATION",
+        paragraphs: [
+          `The Tenant's savings are held in an escrow smart contract on Cardano at address ${escrow}. Its rules are public and execute automatically.`,
+          `For each unit of tUSDM entering escrow, one equity token is minted to the Tenant so that the escrow balance and minted tokens match at all times. Those tokens serve as the receipt of accumulated savings.`,
+          `Neither the Landlord nor the Operator may withdraw or dispose of escrowed savings. Funds may only leave in the three cases defined in this contract: purchase (Clause SIXTH), exit (SEVENTH), and default (EIGHTH).`,
+          `Equity tokens represent an economic right of the Tenant over accumulated savings. They are not legal title to the Property, whose ownership remains registered to its title holder until the deed is executed.`,
+        ],
+      },
+      {
+        id: "compra",
+        title: "SIXTH — TARGET & PURCHASE OPTION",
+        paragraphs: [
+          `The parties set the equity target at ${target}, reached after ${count} paid installments. The sale price of the Property is UNITED STATES DOLLARS ${BLANK} (USD ${BLANK}).`,
+          `Upon reaching the target, the Tenant may exercise the purchase option. Both parties co-sign contract completion on-chain and the escrowed savings pass to the Landlord as a down payment toward the purchase price.`,
+          `The remaining balance, USD ${BLANK}, shall be settled via ${BLANK} (for example, a mortgage loan, personal savings, or seller-financed installments backed by a mortgage). The public deed transferring title shall be executed within ${BLANK} days after exercising the option before notary ${BLANK}. Deed, stamp, and tax expenses shall be borne by ${BLANK}.`,
+          `Title transfer occurs off-chain via public deed. Until it is executed, the Landlord may not sell or encumber the Property in any way that prevents transfer.`,
+        ],
+      },
+      {
+        id: "salida",
+        title: "SEVENTH — TENANT EXIT",
+        paragraphs: [
+          `The Tenant may leave the lease at any time by signing the exit transaction with their wallet. In that transaction, their equity tokens are burned and 100% of escrowed savings return to them, minus network fees.`,
+          `Exit remains available even when the protocol is paused (Clause NINTH) and does not require the Landlord's signature or approval. No early-termination penalty applies.`,
+          `Exit does not refund prior rent portions, which correspond to occupancy of the Property. The Tenant shall vacate and return the Property within ${BLANK} calendar days of exit.`,
+          `To execute an exit, the Tenant must hold all their equity tokens. Transferring them to another wallet forfeits the ability to exit through this mechanism.`,
+        ],
+      },
+      {
+        id: "mora",
+        title: "EIGHTH — DEFAULT",
+        paragraphs: [
+          `If an installment goes unpaid past its due date, including the grace period fixed at contract creation, the Landlord may declare default by signing contract closure on-chain.`,
+          `Upon default, the contract closes and escrowed savings are returned in full to the Tenant. Equity tokens remain in the Tenant's wallet as a historical receipt of prior payments.`,
+          `Once default is declared, the Tenant shall return the Property within ${BLANK} calendar days. Property restitution and, if necessary, eviction are handled off-chain through applicable legal channels.`,
+        ],
+      },
+      {
+        id: "pausa",
+        title: "NINTH — PROTOCOL PAUSE",
+        paragraphs: [
+          `The protocol administrator may pause the protocol. During a pause, new installments and completion cannot be processed. Tenant exit and default closure are never blocked, ensuring a pause can never trap savings.`,
+          `The on-chain validator does not prevent declaring default during a pause. Accordingly, the Landlord agrees not to declare default for any installment the Tenant could not pay due to a pause, and the due date is extended for the duration of the pause.`,
+        ],
+      },
+      {
+        id: "locatario",
+        title: "TENTH — TENANT OBLIGATIONS",
+        paragraphs: [
+          `The Tenant agrees to: (a) pay each installment on time; (b) maintain the Property in good condition and return it in the same state aside from normal wear and tear; (c) make no structural alterations without written consent from the Landlord; (d) not assign or sublease in whole or in part without prior written consent; (e) permit inspection of the Property upon forty-eight (48) hours' prior notice; (f) pay ordinary HOA fees and utilities at their expense; (g) use the Property solely as a residence; (h) promptly report any damage requiring repairs covered by the Landlord.`,
+        ],
+      },
+      {
+        id: "locador",
+        title: "ELEVENTH — LANDLORD OBLIGATIONS",
+        paragraphs: [
+          `The Landlord agrees to: (a) deliver the Property fit for the agreed residential use; (b) maintain it and perform necessary repairs not borne by the Tenant; (c) refrain from disturbing peaceful enjoyment; (d) pay property taxes and levies assessed on the Property; (e) not dispose of escrowed savings outside the cases in Clause FIFTH; (f) execute the transfer deed if the Tenant exercises the purchase option under Clause SIXTH.`,
+        ],
+      },
+      {
+        id: "garantia",
+        title: "TWELFTH — SECURITY DEPOSIT",
+        paragraphs: [
+          `No security deposit is required. Escrowed savings belong to the Tenant and cannot be seized for unpaid rent, HOA dues, or repairs; upon non-payment, the Landlord relies on the default mechanism in Clause EIGHTH and legal remedies to recover the Property and claim amounts owed.`,
+          `Additional collateral agreed by the parties, if any: ${BLANK}.`,
+        ],
+      },
+      {
+        id: "estado",
+        title: "THIRTEENTH — CONDITION OF THE PROPERTY",
+        paragraphs: [
+          `The Property is delivered in the condition described in the handover report, signed separately and incorporated into this agreement.`,
+        ],
+      },
+      {
+        id: "riesgos",
+        title: "FOURTEENTH — RISKS & LIMITATIONS",
+        paragraphs: [
+          `The parties acknowledge that: (a) the Landlord or Operator is the trusted party for executing the public deed and for property valuation, both of which exist off-chain; (b) the blockchain records payments and savings but does not replace a public deed to transfer title; (c) the Cardano preprod testnet and demo tUSDM carry no real economic value.`,
+        ],
+      },
+      {
+        id: "disposiciones",
+        title: "FIFTEENTH — NOTICES, JURISDICTION & GOVERNING LAW",
+        paragraphs: [
+          `The parties establish special domiciles at the addresses set forth in Clause FIRST; any change must be formally notified.`,
+          `For any dispute, the parties submit to the Ordinary Courts of the city of ${BLANK}, waiving any other venue.`,
+          `This agreement is governed by the Argentine National Civil and Commercial Code (leases: Arts. 1187–1226; trusts, if the Property is held in one: Arts. 1666 et seq.) and other applicable regulations.`,
+          `In witness whereof, the parties execute two (2) identical counterparts and co-sign with their wallets to open the on-chain contract at the place and date first written above.`,
+        ],
+      },
+    ];
+  }
 
   return [
     {
