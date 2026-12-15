@@ -6,6 +6,8 @@
 
 **Live demo:** https://aire-rwa.vercel.app (Cardano preprod, payments in tUSDM)
 
+**Pitch deck:** [`docs/pitch.pdf`](docs/pitch.pdf) (10-slide PDF)
+
 **Demo videos:** https://aire-rwa.vercel.app/demo-videos
 - [1. Invest in the Aire Fund](https://youtu.be/W862164wCPo) — Connect Lace on preprod, deposit tUSDM, and mint fund shares.
 - [2. Tenant pays an installment](https://youtu.be/p8WLZpOPbAY) — Split a monthly payment into rent for the fund and savings in escrow.
@@ -417,6 +419,6 @@ off-chain/   MeshJS transactions, CLI and tests
 web/         Next.js app: landing, /demo, /inquilino, /demo-videos, /validacion
 devnet/      Yaci DevKit local chain
 spec/        Protocol specifications
-docs/        Preprod evidence and design notes
+docs/        Pitch deck, preprod evidence and design notes
 blueprint/   CIP-57 blueprint, written by the on-chain build
 ```
