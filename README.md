@@ -6,6 +6,8 @@
 
 **Live demo:** https://aire-rwa.vercel.app (Cardano preprod, payments in tUSDM)
 
+**Pitch deck:** [`pitch.pdf`](pitch.pdf) (10-slide PDF)
+
 **Demo videos:** https://aire-rwa.vercel.app/demo-videos
 - [1. Invest in the Aire Fund](https://youtu.be/W862164wCPo) — Connect Lace on preprod, deposit tUSDM, and mint fund shares.
 - [2. Tenant pays an installment](https://youtu.be/p8WLZpOPbAY) — Split a monthly payment into rent for the fund and savings in escrow.
